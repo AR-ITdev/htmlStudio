@@ -28,9 +28,10 @@ const formatVersion = 4;
 const supportedFormatVersions = new Set([1, 2, 3, formatVersion]);
 const manifestPath = "manifest.json";
 const maxAssetBytes = 20 * 1024 * 1024;
-const maxProjectBytes = 100 * 1024 * 1024;
+const maxArchiveBytes = 100 * 1024 * 1024;
+const maxExpandedProjectBytes = 100 * 1024 * 1024;
 const maxManifestBytes = 1024 * 1024;
-const maxArchiveEntries = 1024;
+const maxArchiveEntries = 10_000;
 const contentKeys: ContentKey[] = ["title", "body", "button"];
 const activityIds = new Set(activities.map((activity) => activity.id));
 const sectionIds = new Set(Object.keys(sectionDefinitions));
@@ -259,6 +260,10 @@ function createManifest(project: HstudioProject, references: HstudioManifest["co
 }
 
 function assertArchiveSize(files: ProjectExportFile[]) {
+  if (files.length > maxArchiveEntries) {
+    throw new Error("L'archivio contiene troppi file.");
+  }
+
   const encoder = new TextEncoder();
   let totalBytes = 0;
   for (const file of files) {
@@ -271,9 +276,41 @@ function assertArchiveSize(files: ProjectExportFile[]) {
     }
     totalBytes += size;
   }
-  if (totalBytes > maxProjectBytes) {
+  if (totalBytes > maxExpandedProjectBytes) {
     throw new Error("Il progetto supera il limite di 100 MB non compressi.");
   }
+}
+
+function assertCompressedArchiveEntries(archive: Uint8Array) {
+  let archiveError = "";
+  let entryCount = 0;
+  try {
+    unzipSync(archive, {
+      filter: (entry) => {
+        if (archiveError) return false;
+        entryCount += 1;
+        if (entryCount > maxArchiveEntries) {
+          archiveError = "L'archivio contiene troppi file.";
+          return false;
+        }
+        if (!Number.isSafeInteger(entry.size) || entry.size < 0) {
+          archiveError = "L'archivio contiene una dimensione compressa non valida.";
+          return false;
+        }
+        const maxEntryBytes = entry.name === manifestPath ? maxManifestBytes : maxAssetBytes;
+        if (entry.size > maxEntryBytes) {
+          archiveError = entry.name === manifestPath
+            ? "Il manifest supera il limite consentito."
+            : `Il file "${entry.name}" supera il limite di 20 MB compressi.`;
+          return false;
+        }
+        return false;
+      },
+    });
+  } catch (error) {
+    throw new Error("L'archivio .hstudio creato non è valido.", { cause: error });
+  }
+  if (archiveError) throw new Error(archiveError);
 }
 
 export async function createHstudioArchive(project: HstudioProject) {
@@ -312,9 +349,10 @@ export async function createHstudioArchive(project: HstudioProject) {
   assertArchiveSize(files);
 
   const archive = await createProjectZip(files);
-  if (archive.byteLength > maxProjectBytes) {
+  if (archive.byteLength > maxArchiveBytes) {
     throw new Error("Il progetto supera il limite di 100 MB compressi.");
   }
+  assertCompressedArchiveEntries(archive);
   return archive;
 }
 
@@ -322,7 +360,7 @@ export async function readHstudioProject(file: File): Promise<HstudioProject> {
   if (!file.name.toLocaleLowerCase("en").endsWith(".hstudio")) {
     throw new Error("Seleziona un file progetto con estensione .hstudio.");
   }
-  if (file.size > maxProjectBytes) {
+  if (file.size > maxArchiveBytes) {
     throw new Error("Il file .hstudio supera il limite di 100 MB compressi.");
   }
 
@@ -335,11 +373,17 @@ export async function readHstudioProject(file: File): Promise<HstudioProject> {
 
   const seenPaths = new Set<string>();
   let totalBytes = 0;
+  let entryCount = 0;
   let archiveError = "";
   let files: Record<string, Uint8Array>;
   try {
     files = unzipSync(bytes, {
       filter: (entry) => {
+        if (entryCount >= maxArchiveEntries) {
+          archiveError = "L'archivio contiene troppi file.";
+          return false;
+        }
+        entryCount += 1;
         if (
           entry.name !== manifestPath &&
           (!entry.name.startsWith("files/") ||
@@ -353,13 +397,21 @@ export async function readHstudioProject(file: File): Promise<HstudioProject> {
           archiveError = "L'archivio contiene percorsi duplicati.";
           return false;
         }
-        if (seenPaths.size >= maxArchiveEntries) {
-          archiveError = "L'archivio contiene troppi file.";
+        seenPaths.add(entry.name);
+        if (
+          !Number.isSafeInteger(entry.size) ||
+          entry.size < 0 ||
+          !Number.isSafeInteger(entry.originalSize) ||
+          entry.originalSize < 0
+        ) {
+          archiveError = "L'archivio contiene una dimensione file non valida.";
           return false;
         }
-        seenPaths.add(entry.name);
-        if (!Number.isSafeInteger(entry.originalSize) || entry.originalSize < 0) {
-          archiveError = "L'archivio contiene una dimensione file non valida.";
+        const maxEntryBytes = entry.name === manifestPath ? maxManifestBytes : maxAssetBytes;
+        if (entry.size > maxEntryBytes) {
+          archiveError = entry.name === manifestPath
+            ? "Il manifest supera il limite consentito."
+            : `Il file "${entry.name}" supera il limite di 20 MB compressi.`;
           return false;
         }
         if (entry.name === manifestPath && entry.originalSize > maxManifestBytes) {
@@ -371,7 +423,7 @@ export async function readHstudioProject(file: File): Promise<HstudioProject> {
           return false;
         }
         totalBytes += entry.originalSize;
-        if (totalBytes > maxProjectBytes) {
+        if (totalBytes > maxExpandedProjectBytes) {
           archiveError = "Il progetto supera il limite di 100 MB non compressi.";
           return false;
         }
