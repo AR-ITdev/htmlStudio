@@ -70,6 +70,10 @@ La modalità avanzata consente di lavorare direttamente con HTML, CSS e JavaScri
 - Chiudere o ricaricare l'app senza aver scaricato i file non viene presentato come salvataggio riuscito; l'utente è avvisato del lavoro non esportato.
 - La web app supporta la versione corrente e la precedente di Chrome, Edge, Firefox e Safari.
 
+## Stato delle verifiche browser
+
+La CI verifica i canali installati di Chrome ed Edge e le build Playwright di Firefox e WebKit. WebKit non equivale a Safari reale; Safari e le versioni precedenti dei browser restano non verificate.
+
 ## Fuori scope
 
 - Account, archiviazione cloud o elaborazione server-side dei progetti.

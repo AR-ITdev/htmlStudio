@@ -2,6 +2,8 @@
 
 Editor web guidato per progettare landing page senza codice.
 
+L'applicazione web attuale è in questa cartella (`web/`) ed è basata su Next.js. I file `../index.html` e `../studio.html` sono il prototipo statico precedente: servono come riferimento visivo e non importano, generano, salvano o esportano file.
+
 ## Avvio locale
 
 ```bash

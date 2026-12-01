@@ -18,10 +18,10 @@ Importazione dei file HTML e degli eventuali CSS/JavaScript associati, elaborazi
 
 ## Status
 
-[x] Completata
+[x] Implementazione completata; PR #6 aperto, non ancora unito.
 
 ## Issue
 
 [#5 — Importazione ed esportazione locale dei progetti](https://github.com/AR-ITdev/htmlStudio/issues/5)
 
-Note: generazione ZIP client-side con `fflate`, scelta approvata il 2026-12-01.
+Note: implementata nell'app Next.js in `web/`; i file HTML statici nella root del repository restano un prototipo visivo. Generazione ZIP client-side con `fflate`, scelta approvata il 2026-12-01.
