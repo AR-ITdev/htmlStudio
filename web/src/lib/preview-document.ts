@@ -1,7 +1,9 @@
 import {
   sectionDefinitions,
   type EditableCode,
+  type ContentKey,
   type SectionAlignmentOverrides,
+  type SectionFieldOrders,
   type SectionSpacingOverrides,
   type SectionSpacing,
   type Device,
@@ -12,6 +14,7 @@ import {
   type SectionTextAlignment,
   type Theme,
 } from "@/lib/studio-data";
+import { getOrderedSectionFields } from "@/lib/layer-model";
 
 type PreviewInput = {
   activity: string;
@@ -19,6 +22,7 @@ type PreviewInput = {
   hiddenLayerIds: string[];
   layout: Layout;
   sectionAlignments: SectionAlignmentOverrides;
+  sectionFieldOrders: SectionFieldOrders;
   sectionSpacings: SectionSpacingOverrides;
   sections: SectionId[];
   theme: Theme;
@@ -114,6 +118,7 @@ function createPageMarkup({
   content,
   hiddenLayerIds,
   layout,
+  sectionFieldOrders,
   sections,
   theme,
 }: PreviewInput) {
@@ -145,8 +150,16 @@ function createPageMarkup({
         definition.fields.some((field) => field === "button") && !hidden.has(`element:${sectionId}:button`)
           ? `<button type="button">${escapeHtml(button)}</button>`
           : "";
+      const fieldMarkup: Record<ContentKey, string> = {
+        title: titleMarkup,
+        body: bodyMarkup,
+        button: buttonMarkup,
+      };
+      const orderedContent = getOrderedSectionFields(sectionId, sectionFieldOrders)
+        .map((field) => fieldMarkup[field])
+        .join("");
 
-      return `<section class="${className}" data-section-id="${sectionId}"><span class="preview-section-kicker">${escapeHtml(kicker)}</span>${titleMarkup}${bodyMarkup}${buttonMarkup}</section>`;
+      return `<section class="${className}" data-section-id="${sectionId}"><span class="preview-section-kicker">${escapeHtml(kicker)}</span>${orderedContent}</section>`;
     })
     .join("");
   const emptyMarkup = sections.length

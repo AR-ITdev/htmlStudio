@@ -271,6 +271,48 @@ test("applies responsive spacing to multiple sections and persists it", async ({
   await expect(page.locator('[data-section-id="about"]')).toHaveCSS("padding-top", "28px");
 });
 
+test("reorders content layers with the keyboard and persists semantic HTML order", async ({ page }) => {
+  await page.goto("/studio");
+  await page.getByRole("button", { name: "Livelli" }).click();
+  const layers = page.getByRole("complementary", { name: "Livelli" });
+  const moveBodyUp = layers.getByRole("button", {
+    name: "Sposta Testo · Presentazione dell'attività in alto",
+  });
+  await moveBodyUp.press("Enter");
+
+  const getAboutContentOrder = () =>
+    page.locator('[data-section-id="about"]').evaluate((section) =>
+      Array.from(section.children)
+        .filter((child) => child.matches("h2, p"))
+        .map((child) => child.tagName),
+    );
+  await expect.poll(getAboutContentOrder).toEqual(["P", "H2"]);
+  await page.getByRole("button", { name: "Annulla" }).click();
+  await expect.poll(getAboutContentOrder).toEqual(["H2", "P"]);
+  await page.getByRole("button", { name: "Ripristina", exact: true }).click();
+  await expect.poll(getAboutContentOrder).toEqual(["P", "H2"]);
+
+  await page.getByRole("button", { name: "Esporta progetto" }).click();
+  const projectPromise = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Salva progetto modificabile (.hstudio)" }).click();
+  const project = await projectPromise;
+  const projectPath = await project.path();
+  if (!projectPath) throw new Error("Il file progetto scaricato non è disponibile per il test.");
+  await page.getByLabel("Seleziona un progetto .hstudio").setInputFiles({
+    name: project.suggestedFilename(),
+    mimeType: "application/zip",
+    buffer: await readFile(projectPath),
+  });
+  await expect.poll(getAboutContentOrder).toEqual(["P", "H2"]);
+
+  await page.getByRole("button", { name: "Apri modalità codice" }).click();
+  const html = await page.getByLabel("HTML · index.html").inputValue();
+  const aboutStart = html.indexOf('data-section-id="about"');
+  const aboutEnd = html.indexOf("</section>", aboutStart);
+  const aboutMarkup = html.slice(aboutStart, aboutEnd);
+  expect(aboutMarkup.indexOf("<p")).toBeLessThan(aboutMarkup.indexOf("<h2"));
+});
+
 test("hides and restores a layer across preview, generated HTML, and .hstudio", async ({ page }) => {
   await page.goto("/studio");
 
@@ -499,6 +541,53 @@ test("opens version 4 projects without section spacing overrides", async ({ page
   await expect(page.getByRole("status").filter({ hasText: 'Progetto "legacy-v4.hstudio" aperto.' })).toBeVisible();
   await expect(page.locator('[data-section-id="hero"]')).toHaveCSS("text-align", "center");
   await expect(page.locator('[data-section-id="hero"]')).toHaveCSS("padding-top", "40px");
+});
+
+test("migrates version 5 spacing projects with the default content order", async ({ page }) => {
+  await page.goto("/studio");
+  const legacyManifest = {
+    format: "hstudio",
+    version: 5,
+    mode: "visual",
+    visual: {
+      activity: "",
+      startMode: "suggested",
+      sections: ["about"],
+      hiddenLayerIds: [],
+      sectionAlignments: { about: { desktop: "center" } },
+      sectionSpacings: { about: { desktop: "spacious", phone: "compact" } },
+      content: { brand: "", sections: {} },
+      theme: "navy",
+      layout: "spacious",
+    },
+    code: {
+      html: { name: "index.html", path: "files/html/main.html" },
+      css: [],
+      js: [],
+    },
+  };
+  const archive = zipSync({
+    "manifest.json": strToU8(JSON.stringify(legacyManifest)),
+    "files/html/main.html": strToU8("<!doctype html><html><body></body></html>"),
+  });
+  await page.getByLabel("Seleziona un progetto .hstudio").setInputFiles({
+    name: "legacy-v5.hstudio",
+    mimeType: "application/zip",
+    buffer: Buffer.from(archive),
+  });
+
+  await expect(page.getByRole("status").filter({ hasText: 'Progetto "legacy-v5.hstudio" aperto.' })).toBeVisible();
+  await expect(page.locator('[data-section-id="about"]')).toHaveCSS("text-align", "center");
+  await expect(page.locator('[data-section-id="about"]')).toHaveCSS("padding-top", "36px");
+  await page.getByRole("button", { name: "Anteprima telefono" }).click();
+  await expect(page.locator('[data-section-id="about"]')).toHaveCSS("padding-top", "10px");
+
+  await page.getByRole("button", { name: "Apri modalità codice" }).click();
+  const html = await page.getByLabel("HTML · index.html").inputValue();
+  const aboutStart = html.indexOf('data-section-id="about"');
+  const aboutEnd = html.indexOf("</section>", aboutStart);
+  const aboutMarkup = html.slice(aboutStart, aboutEnd);
+  expect(aboutMarkup.indexOf("<h2")).toBeLessThan(aboutMarkup.indexOf("<p"));
 });
 
 test("reorders page sections by dragging in the canvas", async ({ page }) => {

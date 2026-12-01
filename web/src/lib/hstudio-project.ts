@@ -11,6 +11,7 @@ import {
   type ProjectContent,
   type SectionContent,
   type SectionAlignmentOverrides,
+  type SectionFieldOrders,
   type SectionSpacingOverrides,
   type SectionId,
   type SectionSpacing,
@@ -26,8 +27,8 @@ import {
 import { getHideableLayerIds } from "@/lib/layer-model";
 
 const formatName = "hstudio";
-const formatVersion = 5;
-const supportedFormatVersions = new Set([1, 2, 3, 4, formatVersion]);
+const formatVersion = 6;
+const supportedFormatVersions = new Set([1, 2, 3, 4, 5, formatVersion]);
 const manifestPath = "manifest.json";
 const maxAssetBytes = 20 * 1024 * 1024;
 const maxArchiveBytes = 100 * 1024 * 1024;
@@ -168,6 +169,27 @@ function validateVisualState(value: unknown, version: number): VisualEditorState
     }
   }
 
+  const parsedSectionFieldOrders: SectionFieldOrders = {};
+  if (version >= 6 && !isRecord(value.sectionFieldOrders)) {
+    throw new Error("Il progetto contiene ordini dei livelli non validi.");
+  } else if (version >= 6 && isRecord(value.sectionFieldOrders)) {
+    for (const [sectionId, order] of Object.entries(value.sectionFieldOrders)) {
+      if (!activeSections.has(sectionId as SectionId) || !Array.isArray(order)) {
+        throw new Error("Il progetto contiene ordini dei livelli non validi.");
+      }
+      const fields = sectionDefinitions[sectionId as SectionId].fields;
+      const availableFields = new Set<ContentKey>(fields);
+      if (
+        order.length !== fields.length ||
+        order.some((field) => typeof field !== "string" || !availableFields.has(field as ContentKey)) ||
+        new Set(order).size !== order.length
+      ) {
+        throw new Error("Il progetto contiene ordini dei livelli non validi.");
+      }
+      parsedSectionFieldOrders[sectionId as SectionId] = order as ContentKey[];
+    }
+  }
+
   const sectionContent: ProjectContent["sections"] = {};
   for (const [sectionId, sectionValue] of Object.entries(content.sections)) {
     if (!sectionIds.has(sectionId) || !isRecord(sectionValue)) {
@@ -191,6 +213,7 @@ function validateVisualState(value: unknown, version: number): VisualEditorState
     hiddenLayerIds: hiddenLayerIds as string[],
     sectionAlignments: parsedSectionAlignments,
     sectionSpacings: parsedSectionSpacings,
+    sectionFieldOrders: parsedSectionFieldOrders,
     content: { brand: content.brand, sections: sectionContent },
     theme: theme as Theme,
     layout,

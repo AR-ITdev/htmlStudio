@@ -2,7 +2,9 @@ import {
   fieldLabels,
   sectionDefinitions,
   type SectionAlignmentOverrides,
+  type SectionFieldOrders,
   type SectionSpacingOverrides,
+  type ContentKey,
   type SectionId,
 } from "@/lib/studio-data";
 
@@ -10,10 +12,30 @@ export type LayerNode = {
   id: string;
   kind: "page" | "section" | "element";
   label: string;
+  sectionId?: SectionId;
+  field?: ContentKey;
   children?: LayerNode[];
 };
 
-export function createLayerTree(sections: SectionId[]): LayerNode {
+export function getOrderedSectionFields(
+  sectionId: SectionId,
+  sectionFieldOrders: SectionFieldOrders,
+) {
+  const fields = sectionDefinitions[sectionId].fields;
+  const availableFields = new Set<ContentKey>(fields);
+  const seen = new Set<ContentKey>();
+  const ordered = (sectionFieldOrders[sectionId] ?? []).filter((field) => {
+    if (!availableFields.has(field) || seen.has(field)) return false;
+    seen.add(field);
+    return true;
+  });
+  return [...ordered, ...fields.filter((field) => !seen.has(field))];
+}
+
+export function createLayerTree(
+  sections: SectionId[],
+  sectionFieldOrders: SectionFieldOrders = {},
+): LayerNode {
   return {
     id: "page",
     kind: "page",
@@ -26,10 +48,12 @@ export function createLayerTree(sections: SectionId[]): LayerNode {
           id: `section:${sectionId}`,
           kind: "section" as const,
           label: definition.label,
-          children: definition.fields.map((field) => ({
+          children: getOrderedSectionFields(sectionId, sectionFieldOrders).map((field) => ({
             id: `element:${sectionId}:${field}`,
             kind: "element" as const,
             label: `${fieldLabels[field]} · ${definition.label}`,
+            sectionId,
+            field,
           })),
         };
       }),
@@ -72,6 +96,18 @@ export function pruneSectionSpacings(
   for (const sectionId of sections) {
     const spacing = sectionSpacings[sectionId];
     if (spacing) retained[sectionId] = spacing;
+  }
+  return retained;
+}
+
+export function pruneSectionFieldOrders(
+  sectionFieldOrders: SectionFieldOrders,
+  sections: SectionId[],
+) {
+  const retained: SectionFieldOrders = {};
+  for (const sectionId of sections) {
+    const order = sectionFieldOrders[sectionId];
+    if (order) retained[sectionId] = order;
   }
   return retained;
 }

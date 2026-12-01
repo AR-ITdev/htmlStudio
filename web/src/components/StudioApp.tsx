@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import {
+  Fragment,
   useCallback,
   useEffect,
   useMemo,
@@ -19,6 +20,7 @@ import {
   activities,
   activityHints,
   fieldHints,
+  fieldLabels,
   sectionDefinitions,
   suggestedSections,
   type ContentKey,
@@ -42,8 +44,10 @@ import {
 } from "@/lib/preview-document";
 import {
   createLayerTree,
+  getOrderedSectionFields,
   pruneHiddenLayerIds,
   pruneSectionAlignments,
+  pruneSectionFieldOrders,
   pruneSectionSpacings,
   type LayerNode,
 } from "@/lib/layer-model";
@@ -98,6 +102,7 @@ const initialVisualEditorState: VisualEditorState = {
   hiddenLayerIds: [],
   sectionAlignments: {},
   sectionSpacings: {},
+  sectionFieldOrders: {},
   content: { brand: "", sections: {} },
   theme: "navy",
   layout: "spacious",
@@ -270,24 +275,34 @@ function IconButton({
 function LayerTreeItem({
   node,
   depth,
+  siblingIndex = 0,
+  siblingCount = 1,
   selectedLayerIds,
   hiddenLayerIds,
   inheritedHidden = false,
   onSelect,
   onToggleVisibility,
+  onMoveElement,
 }: {
   node: LayerNode;
   depth: number;
+  siblingIndex?: number;
+  siblingCount?: number;
   selectedLayerIds: string[];
   hiddenLayerIds: string[];
   inheritedHidden?: boolean;
   onSelect: (node: LayerNode, additive: boolean) => void;
   onToggleVisibility: (node: LayerNode) => void;
+  onMoveElement: (sectionId: SectionId, field: ContentKey, direction: -1 | 1) => void;
 }) {
   const isHidden = inheritedHidden || hiddenLayerIds.includes(node.id);
+  const reorderTarget =
+    node.sectionId && node.field
+      ? { sectionId: node.sectionId, field: node.field }
+      : null;
   return (
     <li className={styles.layerTreeItem}>
-      <div className={styles.layerTreeRow}>
+      <div className={`${styles.layerTreeRow}${reorderTarget ? ` ${styles.layerTreeRowReorderable}` : ""}`}>
         <button
           className={styles.layerTreeButton}
           type="button"
@@ -297,6 +312,24 @@ function LayerTreeItem({
         >
           {node.label}
         </button>
+        {reorderTarget && (
+          <>
+            <IconButton
+              name="up"
+              label={`Sposta ${node.label} in alto`}
+              disabled={siblingIndex === 0}
+              className={styles.layerOrderButton}
+              onClick={() => onMoveElement(reorderTarget.sectionId, reorderTarget.field, -1)}
+            />
+            <IconButton
+              name="down"
+              label={`Sposta ${node.label} in basso`}
+              disabled={siblingIndex >= siblingCount - 1}
+              className={styles.layerOrderButton}
+              onClick={() => onMoveElement(reorderTarget.sectionId, reorderTarget.field, 1)}
+            />
+          </>
+        )}
         {node.kind !== "page" && (
           <IconButton
             name={isHidden ? "eyeOff" : "eye"}
@@ -314,16 +347,19 @@ function LayerTreeItem({
       </div>
       {node.children?.length ? (
         <ol className={styles.layerTreeChildren}>
-          {node.children.map((child) => (
+          {node.children.map((child, index) => (
             <LayerTreeItem
               key={child.id}
               node={child}
               depth={depth + 1}
+              siblingIndex={index}
+              siblingCount={node.children?.length ?? 0}
               selectedLayerIds={selectedLayerIds}
               hiddenLayerIds={hiddenLayerIds}
               inheritedHidden={isHidden}
               onSelect={onSelect}
               onToggleVisibility={onToggleVisibility}
+              onMoveElement={onMoveElement}
             />
           ))}
         </ol>
@@ -466,6 +502,7 @@ export function StudioApp() {
     hiddenLayerIds,
     sectionAlignments,
     sectionSpacings,
+    sectionFieldOrders,
     content,
     theme,
     layout,
@@ -527,7 +564,10 @@ export function StudioApp() {
   const hasInheritedSectionSpacing =
     device !== "desktop" &&
     selectedSectionIds.some((sectionId) => !sectionSpacings[sectionId]?.[device]);
-  const layerTree = useMemo(() => createLayerTree(sections), [sections]);
+  const layerTree = useMemo(
+    () => createLayerTree(sections, sectionFieldOrders),
+    [sections, sectionFieldOrders],
+  );
   const filteredActivities = useMemo(() => {
     const query = search.trim().toLocaleLowerCase("it");
     return activities.filter((item) => item.label.toLocaleLowerCase("it").includes(query));
@@ -544,12 +584,13 @@ export function StudioApp() {
               hiddenLayerIds,
               layout,
               sectionAlignments,
+              sectionFieldOrders,
               sectionSpacings,
               sections,
               theme,
             }),
       ),
-    [codeMode, content, draftCode, hiddenLayerIds, layout, sectionAlignments, sectionSpacings, sections, selectedActivity?.label, theme],
+    [codeMode, content, draftCode, hiddenLayerIds, layout, sectionAlignments, sectionFieldOrders, sectionSpacings, sections, selectedActivity?.label, theme],
   );
   const previewWidth =
     device === "desktop" ? "min(100%, 980px)" : device === "tablet" ? "min(100%, 720px)" : "min(100%, 390px)";
@@ -666,6 +707,7 @@ export function StudioApp() {
       hiddenLayerIds,
       layout,
       sectionAlignments,
+      sectionFieldOrders,
       sectionSpacings,
       sections,
       theme,
@@ -813,6 +855,7 @@ export function StudioApp() {
       sections: nextSections,
       hiddenLayerIds: pruneHiddenLayerIds(hiddenLayerIds, nextSections),
       sectionAlignments: pruneSectionAlignments(sectionAlignments, nextSections),
+      sectionFieldOrders: pruneSectionFieldOrders(sectionFieldOrders, nextSections),
       sectionSpacings: pruneSectionSpacings(sectionSpacings, nextSections),
     });
     setSelectedLayerIds(["page"]);
@@ -860,6 +903,29 @@ export function StudioApp() {
     setStructureMessage("Ordine delle sezioni aggiornato.");
   }
 
+  function moveSectionField(sectionId: SectionId, field: ContentKey, direction: -1 | 1) {
+    const currentOrder = getOrderedSectionFields(sectionId, sectionFieldOrders);
+    const sourceIndex = currentOrder.indexOf(field);
+    const targetIndex = sourceIndex + direction;
+    if (sourceIndex < 0 || targetIndex < 0 || targetIndex >= currentOrder.length) return;
+
+    const nextOrder = [...currentOrder];
+    [nextOrder[sourceIndex], nextOrder[targetIndex]] = [nextOrder[targetIndex], nextOrder[sourceIndex]];
+    const nextOrders = { ...sectionFieldOrders };
+    const defaultOrder = sectionDefinitions[sectionId].fields;
+    if (nextOrder.every((item, index) => item === defaultOrder[index])) {
+      delete nextOrders[sectionId];
+    } else {
+      nextOrders[sectionId] = nextOrder;
+    }
+
+    commitVisualChange({
+      ...visualHistory.present,
+      sectionFieldOrders: nextOrders,
+    });
+    setStructureMessage(`${fieldLabels[field]} spostato nella sezione.`);
+  }
+
   function removeSection(sectionId: SectionId) {
     if (!sections.includes(sectionId)) return;
     const nextSections = sections.filter((item) => item !== sectionId);
@@ -868,6 +934,7 @@ export function StudioApp() {
       sections: nextSections,
       hiddenLayerIds: pruneHiddenLayerIds(hiddenLayerIds, nextSections),
       sectionAlignments: pruneSectionAlignments(sectionAlignments, nextSections),
+      sectionFieldOrders: pruneSectionFieldOrders(sectionFieldOrders, nextSections),
       sectionSpacings: pruneSectionSpacings(sectionSpacings, nextSections),
     });
     setSelectedLayerIds((current) => {
@@ -1225,6 +1292,55 @@ export function StudioApp() {
                 : {}),
               ...(spacing ? { padding: getSectionPadding(spacing, isHero, device) } : {}),
             };
+            const renderSectionField = (field: ContentKey) => {
+              switch (field) {
+                case "title":
+                  return hiddenLayers.has(`element:${sectionId}:title`) ? null : (
+                    <h2>
+                      <InlineText
+                        value={values.title ?? ""}
+                        placeholder={titlePlaceholder}
+                        label={`Titolo · ${definition.label}`}
+                        className={styles.previewTitle}
+                        layerId={`element:${sectionId}:title`}
+                        selected={selectedLayerIds.includes(`element:${sectionId}:title`)}
+                        onSelect={() => selectLayerId(`element:${sectionId}:title`)}
+                        onCommit={(value) => updateSectionContent(sectionId, "title", value)}
+                      />
+                    </h2>
+                  );
+                case "body":
+                  return hiddenLayers.has(`element:${sectionId}:body`) ? null : (
+                    <p>
+                      <InlineText
+                        value={values.body ?? ""}
+                        placeholder={hints?.body ?? fieldHints[sectionId]?.body ?? fieldHints.default?.body ?? bodyPlaceholder}
+                        label={`Testo · ${definition.label}`}
+                        className={styles.previewBody}
+                        multiline
+                        layerId={`element:${sectionId}:body`}
+                        selected={selectedLayerIds.includes(`element:${sectionId}:body`)}
+                        onSelect={() => selectLayerId(`element:${sectionId}:body`)}
+                        onCommit={(value) => updateSectionContent(sectionId, "body", value)}
+                      />
+                    </p>
+                  );
+                case "button":
+                  return hiddenLayers.has(`element:${sectionId}:button`) ? null : (
+                    <InlineText
+                      value={values.button ?? ""}
+                      placeholder={hints?.button ?? fieldHints[sectionId]?.button ?? fieldHints.default?.button ?? "Il tuo pulsante"}
+                      label={`Pulsante · ${definition.label}`}
+                      className={styles.previewButton}
+                      layerId={`element:${sectionId}:button`}
+                      selected={selectedLayerIds.includes(`element:${sectionId}:button`)}
+                      onSelect={() => selectLayerId(`element:${sectionId}:button`)}
+                      onCommit={(value) => updateSectionContent(sectionId, "button", value)}
+                    />
+                  );
+              }
+              return null;
+            };
 
             return (
               <section
@@ -1263,47 +1379,9 @@ export function StudioApp() {
                 <span className={styles.sectionKicker}>
                   {isHero ? selectedActivity?.label ?? "La tua attività" : definition.label}
                 </span>
-                {!hiddenLayers.has(`element:${sectionId}:title`) && (
-                  <h2>
-                    <InlineText
-                      value={values.title ?? ""}
-                      placeholder={titlePlaceholder}
-                      label={`Titolo · ${definition.label}`}
-                      className={styles.previewTitle}
-                      layerId={`element:${sectionId}:title`}
-                      selected={selectedLayerIds.includes(`element:${sectionId}:title`)}
-                      onSelect={() => selectLayerId(`element:${sectionId}:title`)}
-                      onCommit={(value) => updateSectionContent(sectionId, "title", value)}
-                    />
-                  </h2>
-                )}
-                {definition.fields.includes("body") && !hiddenLayers.has(`element:${sectionId}:body`) && (
-                  <p>
-                    <InlineText
-                      value={values.body ?? ""}
-                      placeholder={hints?.body ?? fieldHints[sectionId]?.body ?? fieldHints.default?.body ?? bodyPlaceholder}
-                      label={`Testo · ${definition.label}`}
-                      className={styles.previewBody}
-                      multiline
-                      layerId={`element:${sectionId}:body`}
-                      selected={selectedLayerIds.includes(`element:${sectionId}:body`)}
-                      onSelect={() => selectLayerId(`element:${sectionId}:body`)}
-                      onCommit={(value) => updateSectionContent(sectionId, "body", value)}
-                    />
-                  </p>
-                )}
-                {definition.fields.some((field) => field === "button") && !hiddenLayers.has(`element:${sectionId}:button`) && (
-                  <InlineText
-                    value={values.button ?? ""}
-                    placeholder={hints?.button ?? fieldHints[sectionId]?.button ?? fieldHints.default?.button ?? "Il tuo pulsante"}
-                    label={`Pulsante · ${definition.label}`}
-                    className={styles.previewButton}
-                    layerId={`element:${sectionId}:button`}
-                    selected={selectedLayerIds.includes(`element:${sectionId}:button`)}
-                    onSelect={() => selectLayerId(`element:${sectionId}:button`)}
-                    onCommit={(value) => updateSectionContent(sectionId, "button", value)}
-                  />
-                )}
+                {getOrderedSectionFields(sectionId, sectionFieldOrders).map((field) => (
+                  <Fragment key={field}>{renderSectionField(field)}</Fragment>
+                ))}
                 <span className={styles.sectionNumber}>{String(index + 1).padStart(2, "0")}</span>
               </section>
             );
@@ -1527,7 +1605,7 @@ export function StudioApp() {
             {activePanel === "layers" && (
               <section aria-labelledby="layers-panel-title">
                 <h3 id="layers-panel-title">Livelli della pagina</h3>
-                <p className={styles.panelHint}>Seleziona un livello per raggiungerlo nel canvas. Usa Ctrl/Cmd+clic per selezionare più sezioni e l&apos;icona dell&apos;occhio per mostrare o nascondere contenuti.</p>
+                <p className={styles.panelHint}>Seleziona un livello per raggiungerlo nel canvas. Usa Ctrl/Cmd+clic per selezionare più sezioni, i pulsanti su/giù per riordinare i contenuti e l&apos;icona dell&apos;occhio per mostrarli o nasconderli.</p>
                 <ol className={styles.layerTree} aria-label="Gerarchia dei livelli">
                   <LayerTreeItem
                     node={layerTree}
@@ -1536,6 +1614,7 @@ export function StudioApp() {
                     hiddenLayerIds={hiddenLayerIds}
                     onSelect={selectLayer}
                     onToggleVisibility={toggleLayerVisibility}
+                    onMoveElement={moveSectionField}
                   />
                 </ol>
                 {layerMessage && <p className={styles.panelHint} role="status">{layerMessage}</p>}

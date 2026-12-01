@@ -2,11 +2,11 @@
 
 ## Stato
 
-Formato v1 approvato e implementato.
+Formato v6 implementato; sono supportate le migrazioni da v1 a v5.
 
 ## Archivio
 
-`.hstudio` è un archivio ZIP locale, distinto dallo ZIP statico del sito. Il manifest v1 usa `format: "hstudio"` e `version: 1`; versioni future o non valide vengono rifiutate senza sostituire il progetto aperto.
+`.hstudio` è un archivio ZIP locale, distinto dallo ZIP statico del sito. Il manifest corrente usa `format: "hstudio"` e `version: 6`; versioni future o non valide vengono rifiutate senza sostituire il progetto aperto. Ogni versione successiva conserva la lettura delle precedenti tramite migrazioni esplicite.
 
 ```text
 manifest.json
@@ -16,6 +16,17 @@ files/js/0.js                   # eventuale, indicizzato dal manifest
 ```
 
 Il manifest conserva la modalità dell'editor, lo stato visuale e i riferimenti alla bozza HTML/CSS/JavaScript. I nomi visualizzati sono metadati; i percorsi interni sono generati dall'app. Le immagini saranno aggiunte nella fase asset #12.
+
+### Evoluzione dello stato visuale
+
+- **v1:** stato visuale iniziale e riferimenti ai file HTML/CSS/JavaScript.
+- **v2:** identificativi dei livelli nascosti.
+- **v3:** allineamento desktop per sezione, rappresentato come valore singolo.
+- **v4:** override di allineamento per desktop, tablet e telefono.
+- **v5:** override responsive della spaziatura interna delle sezioni.
+- **v6:** ordine personalizzato dei contenuti testuali all'interno delle sezioni.
+
+Le versioni precedenti inizializzano i campi introdotti successivamente con i rispettivi valori predefiniti. Gli ordini v6 devono contenere tutti e soli i campi previsti per la sezione, senza duplicati.
 
 ## Limiti
 

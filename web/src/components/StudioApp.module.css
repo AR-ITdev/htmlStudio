@@ -738,6 +738,15 @@
   gap: 4px;
 }
 
+.layerTreeRowReorderable {
+  grid-template-columns: minmax(0, 1fr) repeat(3, 32px);
+}
+
+.layerOrderButton {
+  width: 32px;
+  height: 32px;
+}
+
 .layerVisibilityButton {
   width: 32px;
   height: 32px;

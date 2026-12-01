@@ -24,13 +24,15 @@ Tracciare fino a 50 modifiche a contenuti, attività, sezioni, palette e spaziat
 
 Issue [#10 — Formato `.hstudio`](https://github.com/AR-ITdev/htmlStudio/issues/10).
 
-Implementata la versione 1: manifest versionato, salvataggio e apertura espliciti, validazione di percorsi e contenuti, limiti compressi/decompressi e rifiuto degli archivi non validi senza sostituire il progetto corrente. Specifica e verifiche sono in `.specs/specs/editor-project-format.md`.
+Implementata inizialmente nella versione 1; il formato corrente è v6, con migrazioni compatibili, validazione di percorsi e contenuti, limiti compressi/decompressi e rifiuto degli archivi non validi senza sostituire il progetto corrente. Specifica e verifiche sono in `.specs/specs/editor-project-format.md`.
 
 ### 3. Livelli responsive e modifica singola e bulk
 
 Issue [#16 — Livelli responsive e modifica singola e bulk](https://github.com/AR-ITdev/htmlStudio/issues/16).
 
 Introdurre un modello gerarchico di elementi e un pannello livelli sincronizzato con la selezione sul canvas. Consentire modifica singola e multi-selezione; le modifiche bulk si applicano solo a proprietà visuali condivisibili e mostrano esplicitamente i valori misti. Il layout resta responsive, non basato su coordinate assolute. Dipende da #9 e #10 e fornisce la selezione per #11.
+
+Implementazione in corso: selezione e visibilità dei livelli, allineamento e spaziatura bulk responsive, riordino accessibile delle sezioni e dei contenuti interni, undo/redo ed export. Il formato `.hstudio` conserva lo stato e migra le versioni precedenti.
 
 ### 4. Controlli visuali contestuali
 

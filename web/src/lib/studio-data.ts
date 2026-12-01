@@ -65,6 +65,7 @@ export type SectionAlignmentOverrides = Partial<
 export type SectionSpacingOverrides = Partial<
   Record<SectionId, Partial<Record<Device, SectionSpacing>>>
 >;
+export type SectionFieldOrders = Partial<Record<SectionId, ContentKey[]>>;
 export type Theme = "navy" | "olive" | "plum";
 export type Layout = "spacious" | "compact";
 export type Device = "desktop" | "tablet" | "phone";
@@ -75,6 +76,7 @@ export type VisualEditorState = {
   hiddenLayerIds: string[];
   sectionAlignments: SectionAlignmentOverrides;
   sectionSpacings: SectionSpacingOverrides;
+  sectionFieldOrders: SectionFieldOrders;
   content: ProjectContent;
   theme: Theme;
   layout: Layout;
