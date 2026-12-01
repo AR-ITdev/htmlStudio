@@ -31,4 +31,4 @@ npm run start
 
 La suite browser avvia in automatico il server di sviluppo e verifica i canali installati di Chrome ed Edge e le build Playwright di Firefox e WebKit. WebKit non equivale a Safari reale; Safari e le versioni precedenti dei browser richiedono ambienti aggiuntivi.
 
-GitHub Actions esegue lint, build e test browser sui push e sulle pull request.
+GitHub Actions esegue lint, build e test browser sulle pull request; è disponibile anche l'avvio manuale.
