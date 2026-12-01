@@ -85,6 +85,7 @@ export type VisualEditorState = {
   startMode: StartMode;
   sections: SectionId[];
   hiddenLayerIds: string[];
+  lockedLayerIds: string[];
   sectionAlignments: SectionAlignmentOverrides;
   sectionSpacings: SectionSpacingOverrides;
   sectionFieldOrders: SectionFieldOrders;

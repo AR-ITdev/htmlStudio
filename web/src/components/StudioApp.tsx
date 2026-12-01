@@ -50,6 +50,7 @@ import {
   createLayerTree,
   getOrderedSectionFields,
   pruneHiddenLayerIds,
+  pruneLockedLayerIds,
   pruneLayerTextStyles,
   pruneSectionAlignments,
   pruneSectionFieldOrders,
@@ -97,7 +98,9 @@ type IconName =
   | "remove"
   | "grip"
   | "eye"
-  | "eyeOff";
+  | "eyeOff"
+  | "lock"
+  | "unlock";
 
 const maxHistoryEntries = 50;
 const layerTextColorCss: Record<LayerTextColor, string> = {
@@ -152,6 +155,7 @@ const initialVisualEditorState: VisualEditorState = {
   startMode: "suggested",
   sections: [...suggestedSections],
   hiddenLayerIds: [],
+  lockedLayerIds: [],
   sectionAlignments: {},
   sectionSpacings: {},
   sectionFieldOrders: {},
@@ -294,6 +298,10 @@ function Icon({ name }: { name: IconName }) {
       return <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z" /><circle cx="12" cy="12" r="2.5" /></svg>;
     case "eyeOff":
       return <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18M10.6 6.2A10.7 10.7 0 0 1 12 6c6.5 0 10 6 10 6a16 16 0 0 1-3.1 3.8M6.2 6.2C3.5 8 2 12 2 12s3.5 6 10 6c1 0 1.9-.2 2.7-.5M9.9 9.9a3 3 0 0 0 4.2 4.2" /></svg>;
+    case "lock":
+      return <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2" /><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3" /></svg>;
+    case "unlock":
+      return <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2" /><path d="M8 10V7a4 4 0 0 1 7.5-2M12 14v3" /></svg>;
   }
 }
 
@@ -337,9 +345,14 @@ function LayerTreeItem({
   siblingCount = 1,
   selectedLayerIds,
   hiddenLayerIds,
+  lockedLayerIds,
+  effectiveLockedLayerIds,
+  siblingIds = [],
   inheritedHidden = false,
+  inheritedLocked = false,
   onSelect,
   onToggleVisibility,
+  onToggleLock,
   onMoveElement,
 }: {
   node: LayerNode;
@@ -348,19 +361,29 @@ function LayerTreeItem({
   siblingCount?: number;
   selectedLayerIds: string[];
   hiddenLayerIds: string[];
+  lockedLayerIds: string[];
+  effectiveLockedLayerIds: Set<string>;
+  siblingIds?: string[];
   inheritedHidden?: boolean;
+  inheritedLocked?: boolean;
   onSelect: (node: LayerNode, additive: boolean) => void;
   onToggleVisibility: (node: LayerNode) => void;
+  onToggleLock: (node: LayerNode) => void;
   onMoveElement: (sectionId: SectionId, field: ContentKey, direction: -1 | 1) => void;
 }) {
   const isHidden = inheritedHidden || hiddenLayerIds.includes(node.id);
+  const isLocked = inheritedLocked || lockedLayerIds.includes(node.id);
+  const childNodes = node.children ?? [];
   const reorderTarget =
     node.sectionId && node.field
       ? { sectionId: node.sectionId, field: node.field }
       : null;
   return (
     <li className={styles.layerTreeItem}>
-      <div className={`${styles.layerTreeRow}${reorderTarget ? ` ${styles.layerTreeRowReorderable}` : ""}`}>
+      <div
+        className={`${styles.layerTreeRow}${reorderTarget ? ` ${styles.layerTreeRowReorderable}` : ""}`}
+        data-layer-kind={node.kind}
+      >
         <button
           className={styles.layerTreeButton}
           type="button"
@@ -375,48 +398,75 @@ function LayerTreeItem({
             <IconButton
               name="up"
               label={`Sposta ${node.label} in alto`}
-              disabled={siblingIndex === 0}
+              disabled={
+                isLocked ||
+                siblingIndex === 0 ||
+                effectiveLockedLayerIds.has(siblingIds[siblingIndex - 1] ?? "")
+              }
               className={styles.layerOrderButton}
               onClick={() => onMoveElement(reorderTarget.sectionId, reorderTarget.field, -1)}
             />
             <IconButton
               name="down"
               label={`Sposta ${node.label} in basso`}
-              disabled={siblingIndex >= siblingCount - 1}
+              disabled={
+                isLocked ||
+                siblingIndex >= siblingCount - 1 ||
+                effectiveLockedLayerIds.has(siblingIds[siblingIndex + 1] ?? "")
+              }
               className={styles.layerOrderButton}
               onClick={() => onMoveElement(reorderTarget.sectionId, reorderTarget.field, 1)}
             />
           </>
         )}
         {node.kind !== "page" && (
-          <IconButton
-            name={isHidden ? "eyeOff" : "eye"}
-            label={
-              inheritedHidden
-                ? `Visibilità ereditata · ${node.label}`
-                : `${isHidden ? "Mostra" : "Nascondi"} ${node.label}`
-            }
-            pressed={isHidden}
-            disabled={inheritedHidden}
-            className={styles.layerVisibilityButton}
-            onClick={() => onToggleVisibility(node)}
-          />
+          <>
+            <IconButton
+              name={isHidden ? "eyeOff" : "eye"}
+              label={
+                inheritedHidden
+                  ? `Visibilità ereditata · ${node.label}`
+                  : `${isHidden ? "Mostra" : "Nascondi"} ${node.label}`
+              }
+              pressed={isHidden}
+              disabled={inheritedHidden}
+              className={styles.layerVisibilityButton}
+              onClick={() => onToggleVisibility(node)}
+            />
+            <IconButton
+              name={isLocked ? "lock" : "unlock"}
+              label={
+                inheritedLocked
+                  ? `Blocco ereditato · ${node.label}`
+                  : `${isLocked ? "Sblocca" : "Blocca"} ${node.label}`
+              }
+              pressed={isLocked}
+              disabled={inheritedLocked}
+              className={styles.layerLockButton}
+              onClick={() => onToggleLock(node)}
+            />
+          </>
         )}
       </div>
-      {node.children?.length ? (
+      {childNodes.length ? (
         <ol className={styles.layerTreeChildren}>
-          {node.children.map((child, index) => (
+          {childNodes.map((child, index) => (
             <LayerTreeItem
               key={child.id}
               node={child}
               depth={depth + 1}
               siblingIndex={index}
-              siblingCount={node.children?.length ?? 0}
+              siblingCount={childNodes.length}
+              siblingIds={childNodes.map((item) => item.id)}
               selectedLayerIds={selectedLayerIds}
               hiddenLayerIds={hiddenLayerIds}
+              lockedLayerIds={lockedLayerIds}
+              effectiveLockedLayerIds={effectiveLockedLayerIds}
               inheritedHidden={isHidden}
+              inheritedLocked={isLocked}
               onSelect={onSelect}
               onToggleVisibility={onToggleVisibility}
+              onToggleLock={onToggleLock}
               onMoveElement={onMoveElement}
             />
           ))}
@@ -435,6 +485,7 @@ function InlineText({
   layerId,
   style,
   selected = false,
+  locked = false,
   onSelect,
   onCommit,
 }: {
@@ -446,6 +497,7 @@ function InlineText({
   layerId?: string;
   style?: LayerStyleCSSProperties;
   selected?: boolean;
+  locked?: boolean;
   onSelect?: () => void;
   onCommit: (value: string) => void;
 }) {
@@ -459,6 +511,7 @@ function InlineText({
   }
 
   function handleMouseDown(event: MouseEvent<HTMLSpanElement>) {
+    if (locked) return;
     const element = event.currentTarget;
     if (value || element.textContent !== placeholder) return;
     event.preventDefault();
@@ -467,6 +520,7 @@ function InlineText({
   }
 
   function commit(event: FocusEvent<HTMLSpanElement>) {
+    if (locked) return;
     const text = event.currentTarget.innerText.replace(/\r\n/g, "\n").trimEnd();
     onCommit(text === placeholder ? "" : text);
   }
@@ -501,7 +555,8 @@ function InlineText({
   return (
     <span
       className={`${styles.inlineText}${!value ? ` ${styles.inlinePlaceholder}` : ""}${className ? ` ${className}` : ""}`}
-      contentEditable="true"
+      contentEditable={!locked}
+      aria-readonly={locked || undefined}
       suppressContentEditableWarning
       role="textbox"
       aria-label={label}
@@ -509,15 +564,20 @@ function InlineText({
       data-layer-id={layerId}
       data-layer-kind={layerId ? "element" : undefined}
       data-selected-layer={selected ? "true" : undefined}
+      data-layer-locked={locked ? "true" : undefined}
       style={style}
       onFocus={(event) => {
-        selectPlaceholder(event.currentTarget);
-        onSelect?.();
+        if (!locked) {
+          selectPlaceholder(event.currentTarget);
+          onSelect?.();
+        }
       }}
       onMouseDown={handleMouseDown}
       onClick={(event) => {
-        selectPlaceholder(event.currentTarget);
-        onSelect?.();
+        if (!locked) {
+          selectPlaceholder(event.currentTarget);
+          onSelect?.();
+        }
       }}
       onBlur={commit}
       onKeyDown={handleKeyDown}
@@ -564,6 +624,7 @@ export function StudioApp() {
     startMode,
     sections,
     hiddenLayerIds,
+    lockedLayerIds,
     sectionAlignments,
     sectionSpacings,
     sectionFieldOrders,
@@ -622,17 +683,36 @@ export function StudioApp() {
     visit(layerTree);
     return nodes;
   }, [layerTree]);
+  const layerLockState = useMemo(() => {
+    const effective = new Set<string>();
+    const inherited = new Set<string>();
+    const visit = (node: LayerNode, parentLocked = false) => {
+      if (parentLocked) inherited.add(node.id);
+      const isLocked = parentLocked || lockedLayerIds.includes(node.id);
+      if (isLocked) effective.add(node.id);
+      node.children?.forEach((child) => visit(child, isLocked));
+    };
+    visit(layerTree);
+    return { effective, inherited };
+  }, [layerTree, lockedLayerIds]);
+  const effectiveLockedLayerIds = layerLockState.effective;
+  const inheritedLockedLayerIds = layerLockState.inherited;
+  const hasLockedSelectedLayers = selectedLayerIds.some((id) => effectiveLockedLayerIds.has(id));
   const selectedStyleIds = selectedLayerIds.flatMap((id) => {
     const styleId = layerNodesById.get(id)?.styleId;
     return styleId ? [styleId] : [];
   });
   const canEditSelectedLayerStyles =
-    selectedStyleIds.length > 0 && selectedStyleIds.length === selectedLayerIds.length;
+    selectedStyleIds.length > 0 &&
+    selectedStyleIds.length === selectedLayerIds.length &&
+    !hasLockedSelectedLayers;
   const selectedSectionIds = sections.filter((sectionId) =>
     selectedLayerIds.includes(`section:${sectionId}`),
   );
   const selectedLayersAreSections =
-    selectedSectionIds.length > 0 && selectedSectionIds.length === selectedLayerIds.length;
+    selectedSectionIds.length > 0 &&
+    selectedSectionIds.length === selectedLayerIds.length &&
+    !hasLockedSelectedLayers;
   const selectedAlignments = new Set(
     selectedSectionIds.map((sectionId) => getSectionAlignment(sectionAlignments, sectionId, device) ?? "left"),
   );
@@ -769,6 +849,7 @@ export function StudioApp() {
   }
 
   function updateBrand(value: string) {
+    if (effectiveLockedLayerIds.has("element:brand")) return;
     if (content.brand === value) return;
     commitVisualChange({
       ...visualHistory.present,
@@ -777,6 +858,7 @@ export function StudioApp() {
   }
 
   function updateSectionContent(sectionId: SectionId, key: ContentKey, value: string) {
+    if (effectiveLockedLayerIds.has(`element:${sectionId}:${key}`)) return;
     if (content.sections[sectionId]?.[key] === value) return;
     commitVisualChange({
       ...visualHistory.present,
@@ -835,15 +917,17 @@ export function StudioApp() {
     const target = Array.from(document.querySelectorAll<HTMLElement>("[data-layer-id]"))
       .find((element) => element.dataset.layerId === node.id);
     target?.scrollIntoView({ block: "center" });
-    if (target?.isContentEditable && !additive) target.focus();
+    if (target?.isContentEditable && !additive && !effectiveLockedLayerIds.has(node.id)) target.focus();
   }
 
   function selectLayerId(id: string) {
+    if (effectiveLockedLayerIds.has(id)) return;
     setSelectedLayerIds([id]);
     setLayerMessage("");
   }
 
   function updateSelectedLayerTextColor(color: LayerTextColor | null) {
+    if (hasLockedSelectedLayers) return;
     let changed = false;
     const nextStyles = { ...layerTextStyles };
     for (const styleId of selectedStyleIds) {
@@ -861,6 +945,7 @@ export function StudioApp() {
   }
 
   function updateSelectedLayerTextSize(size: LayerTextSize | null) {
+    if (hasLockedSelectedLayers) return;
     let changed = false;
     const nextStyles = { ...layerTextStyles };
     for (const styleId of selectedStyleIds) {
@@ -878,6 +963,7 @@ export function StudioApp() {
   }
 
   function updateSelectedSectionAlignment(alignment: SectionTextAlignment) {
+    if (hasLockedSelectedLayers) return;
     if (
       selectedSectionIds.every(
         (sectionId) => (getSectionAlignment(sectionAlignments, sectionId, device) ?? "left") === alignment,
@@ -899,6 +985,7 @@ export function StudioApp() {
   }
 
   function resetSelectedSectionAlignment() {
+    if (hasLockedSelectedLayers) return;
     if (!selectedSectionIds.some((sectionId) => sectionAlignments[sectionId]?.[device])) return;
     const nextAlignments = { ...sectionAlignments };
     for (const sectionId of selectedSectionIds) {
@@ -916,6 +1003,7 @@ export function StudioApp() {
   }
 
   function updateSelectedSectionSpacing(spacing: SectionSpacing) {
+    if (hasLockedSelectedLayers) return;
     if (
       selectedSectionIds.every(
         (sectionId) =>
@@ -938,6 +1026,7 @@ export function StudioApp() {
   }
 
   function resetSelectedSectionSpacing() {
+    if (hasLockedSelectedLayers) return;
     if (!selectedSectionIds.some((sectionId) => sectionSpacings[sectionId]?.[device])) return;
     const nextSpacings = { ...sectionSpacings };
     for (const sectionId of selectedSectionIds) {
@@ -968,9 +1057,37 @@ export function StudioApp() {
     );
   }
 
+  function toggleLayerLock(node: LayerNode) {
+    if (node.kind === "page" || inheritedLockedLayerIds.has(node.id)) return;
+    const nextLockedLayerIds = lockedLayerIds.includes(node.id)
+      ? lockedLayerIds.filter((id) => id !== node.id)
+      : [...lockedLayerIds, node.id];
+    commitVisualChange({
+      ...visualHistory.present,
+      lockedLayerIds: nextLockedLayerIds,
+    });
+    setLayerMessage(
+      `${node.label} ${nextLockedLayerIds.includes(node.id) ? "bloccato" : "sbloccato"}.`,
+    );
+  }
+
+  function isSectionLocked(sectionId: SectionId) {
+    return effectiveLockedLayerIds.has(`section:${sectionId}`);
+  }
+
+  function hasLockedLayerInSection(sectionId: SectionId) {
+    return lockedLayerIds.some(
+      (id) => id === `section:${sectionId}` || id.startsWith(`element:${sectionId}:`),
+    );
+  }
+
   function changeStartMode(mode: StartMode) {
     const nextSections = mode === "suggested" ? [...suggestedSections] : [];
     if (mode === startMode && nextSections.length === sections.length && nextSections.every((item, index) => item === sections[index])) {
+      return;
+    }
+    if (pruneLockedLayerIds(lockedLayerIds, nextSections).length !== lockedLayerIds.length) {
+      setStructureMessage("Sblocca i livelli prima di cambiare la struttura iniziale.");
       return;
     }
     commitVisualChange({
@@ -978,6 +1095,7 @@ export function StudioApp() {
       startMode: mode,
       sections: nextSections,
       hiddenLayerIds: pruneHiddenLayerIds(hiddenLayerIds, nextSections),
+      lockedLayerIds: pruneLockedLayerIds(lockedLayerIds, nextSections),
       sectionAlignments: pruneSectionAlignments(sectionAlignments, nextSections),
       sectionFieldOrders: pruneSectionFieldOrders(sectionFieldOrders, nextSections),
       sectionSpacings: pruneSectionSpacings(sectionSpacings, nextSections),
@@ -1003,6 +1121,7 @@ export function StudioApp() {
   function moveSection(index: number, direction: -1 | 1) {
     const destination = index + direction;
     if (destination < 0 || destination >= sections.length) return;
+    if (isSectionLocked(sections[index]) || isSectionLocked(sections[destination])) return;
 
     const nextSections = [...sections];
     [nextSections[index], nextSections[destination]] = [nextSections[destination], nextSections[index]];
@@ -1015,6 +1134,7 @@ export function StudioApp() {
 
   function reorderSection(source: SectionId, target: SectionId) {
     if (source === target) return;
+    if (isSectionLocked(source) || isSectionLocked(target)) return;
     const sourceIndex = sections.indexOf(source);
     const targetIndex = sections.indexOf(target);
     if (sourceIndex < 0 || targetIndex < 0) return;
@@ -1029,10 +1149,12 @@ export function StudioApp() {
   }
 
   function moveSectionField(sectionId: SectionId, field: ContentKey, direction: -1 | 1) {
+    if (isSectionLocked(sectionId) || effectiveLockedLayerIds.has(`element:${sectionId}:${field}`)) return;
     const currentOrder = getOrderedSectionFields(sectionId, sectionFieldOrders);
     const sourceIndex = currentOrder.indexOf(field);
     const targetIndex = sourceIndex + direction;
     if (sourceIndex < 0 || targetIndex < 0 || targetIndex >= currentOrder.length) return;
+    if (effectiveLockedLayerIds.has(`element:${sectionId}:${currentOrder[targetIndex]}`)) return;
 
     const nextOrder = [...currentOrder];
     [nextOrder[sourceIndex], nextOrder[targetIndex]] = [nextOrder[targetIndex], nextOrder[sourceIndex]];
@@ -1052,12 +1174,13 @@ export function StudioApp() {
   }
 
   function removeSection(sectionId: SectionId) {
-    if (!sections.includes(sectionId)) return;
+    if (!sections.includes(sectionId) || hasLockedLayerInSection(sectionId)) return;
     const nextSections = sections.filter((item) => item !== sectionId);
     commitVisualChange({
       ...visualHistory.present,
       sections: nextSections,
       hiddenLayerIds: pruneHiddenLayerIds(hiddenLayerIds, nextSections),
+      lockedLayerIds: pruneLockedLayerIds(lockedLayerIds, nextSections),
       sectionAlignments: pruneSectionAlignments(sectionAlignments, nextSections),
       sectionFieldOrders: pruneSectionFieldOrders(sectionFieldOrders, nextSections),
       sectionSpacings: pruneSectionSpacings(sectionSpacings, nextSections),
@@ -1330,6 +1453,7 @@ export function StudioApp() {
   }
 
   function focusSectionText(sectionId: SectionId) {
+    if (isSectionLocked(sectionId)) return;
     setContextMenu(null);
     window.requestAnimationFrame(() => {
       document
@@ -1339,6 +1463,10 @@ export function StudioApp() {
   }
 
   function startSectionDrag(event: DragEvent<HTMLButtonElement>, sectionId: SectionId) {
+    if (isSectionLocked(sectionId)) {
+      event.preventDefault();
+      return;
+    }
     event.dataTransfer.effectAllowed = "move";
     event.dataTransfer.setData(sectionDragType, sectionId);
     event.dataTransfer.setData("text/plain", sectionId);
@@ -1349,7 +1477,15 @@ export function StudioApp() {
     const rawSourceId =
       event.dataTransfer.getData(sectionDragType) || event.dataTransfer.getData("text/plain");
     const sourceId = allSections.find((sectionId) => sectionId === rawSourceId);
-    if (!sourceId || !sections.includes(sourceId)) return;
+    if (
+      !sourceId ||
+      !sections.includes(sourceId) ||
+      isSectionLocked(sourceId) ||
+      isSectionLocked(targetId)
+    ) {
+      setDraggedSection(null);
+      return;
+    }
     event.preventDefault();
     event.stopPropagation();
     reorderSection(sourceId, targetId);
@@ -1380,6 +1516,7 @@ export function StudioApp() {
               layerId="element:brand"
               style={getLayerStyleVariables(layerTextStyles["element:brand"], "element")}
               selected={selectedLayerIds.includes("element:brand")}
+              locked={effectiveLockedLayerIds.has("element:brand")}
               onSelect={() => selectLayerId("element:brand")}
               onCommit={updateBrand}
             />
@@ -1405,6 +1542,7 @@ export function StudioApp() {
             const definition = sectionDefinitions[sectionId];
             const values = getSectionValues(content, sectionId);
             const isHero = sectionId === "hero";
+            const sectionLocked = isSectionLocked(sectionId);
             const titlePlaceholder = isHero ? "Il titolo della tua landing page" : "Titolo della sezione";
             const bodyPlaceholder = "Aggiungi qui le informazioni che vuoi condividere.";
             const hints = activity ? activityHints[activity]?.[sectionId] : undefined;
@@ -1436,6 +1574,7 @@ export function StudioApp() {
                           "element",
                         )}
                         selected={selectedLayerIds.includes(`element:${sectionId}:title`)}
+                        locked={effectiveLockedLayerIds.has(`element:${sectionId}:title`)}
                         onSelect={() => selectLayerId(`element:${sectionId}:title`)}
                         onCommit={(value) => updateSectionContent(sectionId, "title", value)}
                       />
@@ -1456,6 +1595,7 @@ export function StudioApp() {
                           "element",
                         )}
                         selected={selectedLayerIds.includes(`element:${sectionId}:body`)}
+                        locked={effectiveLockedLayerIds.has(`element:${sectionId}:body`)}
                         onSelect={() => selectLayerId(`element:${sectionId}:body`)}
                         onCommit={(value) => updateSectionContent(sectionId, "body", value)}
                       />
@@ -1474,6 +1614,7 @@ export function StudioApp() {
                         "element",
                       )}
                       selected={selectedLayerIds.includes(`element:${sectionId}:button`)}
+                      locked={effectiveLockedLayerIds.has(`element:${sectionId}:button`)}
                       onSelect={() => selectLayerId(`element:${sectionId}:button`)}
                       onCommit={(value) => updateSectionContent(sectionId, "button", value)}
                     />
@@ -1489,6 +1630,7 @@ export function StudioApp() {
                 data-layer-id={`section:${sectionId}`}
                 data-layer-kind="section"
                 data-selected-layer={selectedLayerIds.includes(`section:${sectionId}`) ? "true" : undefined}
+                data-layer-locked={sectionLocked ? "true" : undefined}
                 style={Object.keys(sectionStyle).length ? sectionStyle : undefined}
                 key={sectionId}
                 onClick={(event) => {
@@ -1499,7 +1641,10 @@ export function StudioApp() {
                 }}
                 onDragOver={(event) => {
                   const types = Array.from(event.dataTransfer.types);
-                  if (types.includes(sectionDragType) || types.includes("text/plain")) {
+                  if (
+                    !sectionLocked &&
+                    (types.includes(sectionDragType) || types.includes("text/plain"))
+                  ) {
                     event.preventDefault();
                   }
                 }}
@@ -1508,7 +1653,8 @@ export function StudioApp() {
                 <button
                   className={styles.dragHandle}
                   type="button"
-                  draggable
+                  draggable={!sectionLocked}
+                  disabled={sectionLocked}
                   aria-label={`Trascina per riordinare ${definition.label}`}
                   title={`Trascina per riordinare ${definition.label}`}
                   onDragStart={(event) => startSectionDrag(event, sectionId)}
@@ -1761,15 +1907,18 @@ export function StudioApp() {
             {activePanel === "layers" && (
               <section aria-labelledby="layers-panel-title">
                 <h3 id="layers-panel-title">Livelli della pagina</h3>
-                <p className={styles.panelHint}>Seleziona un livello per raggiungerlo nel canvas. Usa Ctrl/Cmd+clic per selezionare più livelli; Aspetto mostrerà solo le proprietà condivise. I pulsanti su/giù riordinano i contenuti e l&apos;icona dell&apos;occhio li mostra o nasconde.</p>
+                <p className={styles.panelHint}>Seleziona un livello per raggiungerlo nel canvas. Usa Ctrl/Cmd+clic per selezionare più livelli; Aspetto mostrerà solo le proprietà condivise. I pulsanti su/giù riordinano i contenuti, l&apos;occhio ne gestisce la visibilità e il lucchetto impedisce le modifiche anche ai discendenti.</p>
                 <ol className={styles.layerTree} aria-label="Gerarchia dei livelli">
                   <LayerTreeItem
                     node={layerTree}
                     depth={0}
                     selectedLayerIds={selectedLayerIds}
                     hiddenLayerIds={hiddenLayerIds}
+                    lockedLayerIds={lockedLayerIds}
+                    effectiveLockedLayerIds={effectiveLockedLayerIds}
                     onSelect={selectLayer}
                     onToggleVisibility={toggleLayerVisibility}
+                    onToggleLock={toggleLayerLock}
                     onMoveElement={moveSectionField}
                   />
                 </ol>
@@ -1805,18 +1954,27 @@ export function StudioApp() {
                         <IconButton
                           name="up"
                           label={`Sposta ${sectionDefinitions[sectionId].label} in alto`}
-                          disabled={index === 0}
+                          disabled={
+                            index === 0 ||
+                            isSectionLocked(sectionId) ||
+                            isSectionLocked(sections[index - 1])
+                          }
                           onClick={() => moveSection(index, -1)}
                         />
                         <IconButton
                           name="down"
                           label={`Sposta ${sectionDefinitions[sectionId].label} in basso`}
-                          disabled={index === sections.length - 1}
+                          disabled={
+                            index === sections.length - 1 ||
+                            isSectionLocked(sectionId) ||
+                            isSectionLocked(sections[index + 1])
+                          }
                           onClick={() => moveSection(index, 1)}
                         />
                         <IconButton
                           name="remove"
                           label={`Rimuovi ${sectionDefinitions[sectionId].label}`}
+                          disabled={hasLockedLayerInSection(sectionId)}
                           onClick={() => removeSection(sectionId)}
                         />
                       </div>
@@ -1842,6 +2000,11 @@ export function StudioApp() {
             {activePanel === "appearance" && (
               <section aria-labelledby="appearance-panel-title">
                 <h3 id="appearance-panel-title">Aspetto</h3>
+                {hasLockedSelectedLayers && (
+                  <p className={styles.panelHint} role="status">
+                    Sblocca i livelli selezionati dal pannello Livelli per modificarne contenuti e proprietà.
+                  </p>
+                )}
                 <h4>Palette</h4>
                 <div className={styles.themeOptions}>
                   {themes.map((item) => (
@@ -2095,6 +2258,7 @@ export function StudioApp() {
               <button
                 type="button"
                 role="menuitem"
+                disabled={isSectionLocked(contextMenu.sectionId)}
                 onClick={() => focusSectionText(contextMenu.sectionId!)}
               >
                 Modifica testo
@@ -2102,7 +2266,11 @@ export function StudioApp() {
               <button
                 type="button"
                 role="menuitem"
-                disabled={sections.indexOf(contextMenu.sectionId) === 0}
+                disabled={
+                  sections.indexOf(contextMenu.sectionId) === 0 ||
+                  isSectionLocked(contextMenu.sectionId) ||
+                  isSectionLocked(sections[sections.indexOf(contextMenu.sectionId) - 1])
+                }
                 onClick={() => {
                   moveSection(sections.indexOf(contextMenu.sectionId!), -1);
                   setContextMenu(null);
@@ -2113,7 +2281,11 @@ export function StudioApp() {
               <button
                 type="button"
                 role="menuitem"
-                disabled={sections.indexOf(contextMenu.sectionId) === sections.length - 1}
+                disabled={
+                  sections.indexOf(contextMenu.sectionId) === sections.length - 1 ||
+                  isSectionLocked(contextMenu.sectionId) ||
+                  isSectionLocked(sections[sections.indexOf(contextMenu.sectionId) + 1])
+                }
                 onClick={() => {
                   moveSection(sections.indexOf(contextMenu.sectionId!), 1);
                   setContextMenu(null);
@@ -2124,6 +2296,7 @@ export function StudioApp() {
               <button
                 type="button"
                 role="menuitem"
+                disabled={hasLockedLayerInSection(contextMenu.sectionId)}
                 onClick={() => removeSection(contextMenu.sectionId!)}
               >
                 Rimuovi sezione

@@ -31,8 +31,8 @@ import {
 import { getHideableLayerIds } from "@/lib/layer-model";
 
 const formatName = "hstudio";
-const formatVersion = 7;
-const supportedFormatVersions = new Set([1, 2, 3, 4, 5, 6, formatVersion]);
+const formatVersion = 8;
+const supportedFormatVersions = new Set([1, 2, 3, 4, 5, 6, 7, formatVersion]);
 const manifestPath = "manifest.json";
 const maxAssetBytes = 20 * 1024 * 1024;
 const maxArchiveBytes = 100 * 1024 * 1024;
@@ -111,6 +111,15 @@ function validateVisualState(value: unknown, version: number): VisualEditorState
     new Set(hiddenLayerIds).size !== hiddenLayerIds.length
   ) {
     throw new Error("Il progetto contiene livelli nascosti non validi.");
+  }
+
+  const lockedLayerIds = version >= 8 ? value.lockedLayerIds : [];
+  if (
+    !Array.isArray(lockedLayerIds) ||
+    lockedLayerIds.some((id) => typeof id !== "string" || !hideableLayerIds.has(id)) ||
+    new Set(lockedLayerIds).size !== lockedLayerIds.length
+  ) {
+    throw new Error("Il progetto contiene livelli bloccati non validi.");
   }
 
   const parsedSectionAlignments: SectionAlignmentOverrides = {};
@@ -241,6 +250,7 @@ function validateVisualState(value: unknown, version: number): VisualEditorState
     startMode: startMode as VisualEditorState["startMode"],
     sections: sections as SectionId[],
     hiddenLayerIds: hiddenLayerIds as string[],
+    lockedLayerIds: lockedLayerIds as string[],
     sectionAlignments: parsedSectionAlignments,
     sectionSpacings: parsedSectionSpacings,
     sectionFieldOrders: parsedSectionFieldOrders,

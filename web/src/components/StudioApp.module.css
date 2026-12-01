@@ -762,13 +762,17 @@
 
 .layerTreeRow {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 32px;
+  grid-template-columns: minmax(0, 1fr) repeat(2, 32px);
   align-items: center;
   gap: 4px;
 }
 
+.layerTreeRow[data-layer-kind="page"] {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .layerTreeRowReorderable {
-  grid-template-columns: minmax(0, 1fr) repeat(3, 32px);
+  grid-template-columns: minmax(0, 1fr) repeat(4, 32px);
 }
 
 .layerOrderButton {
@@ -779,6 +783,17 @@
 .layerVisibilityButton {
   width: 32px;
   height: 32px;
+}
+
+.layerLockButton {
+  width: 32px;
+  height: 32px;
+}
+
+.layerLockButton[aria-pressed="true"] {
+  border-color: #49443a;
+  color: #f3d16f;
+  background: #22231f;
 }
 
 .layerTreeButton {

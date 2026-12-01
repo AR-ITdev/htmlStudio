@@ -555,6 +555,64 @@ test("hides sections and disables visibility controls for their descendants", as
   await expect(page.locator('[data-section-id="hero"]')).toBeVisible();
 });
 
+test("locks a section and descendants, preserves visibility controls, and persists the lock", async ({ page }) => {
+  await page.goto("/studio");
+  await page.getByRole("button", { name: "Livelli" }).click();
+
+  const layers = page.getByRole("complementary", { name: "Livelli" });
+  const sectionLabel = "Apertura · titolo e pulsante";
+  const titleLabel = "Titolo della sezione · Apertura · titolo e pulsante";
+  const title = page.getByRole("textbox", { name: "Titolo · Apertura · titolo e pulsante" });
+  await layers.getByRole("button", { name: `Blocca ${sectionLabel}` }).click();
+
+  const unlockSection = layers.getByRole("button", { name: `Sblocca ${sectionLabel}` });
+  await expect(unlockSection).toHaveAttribute("aria-pressed", "true");
+  await expect(layers.getByRole("button", { name: `Blocco ereditato · ${titleLabel}` }))
+    .toBeDisabled();
+  await expect(title).toHaveAttribute("contenteditable", "false");
+  await expect(title).toHaveAttribute("aria-readonly", "true");
+
+  await layers.getByRole("button", { name: sectionLabel, exact: true }).click();
+  await page.getByRole("button", { name: "Aspetto" }).click();
+  await expect(page.getByText(
+    "Sblocca i livelli selezionati dal pannello Livelli per modificarne contenuti e proprietà.",
+  )).toBeVisible();
+  await expect(page.getByRole("group", { name: "Allineamento delle sezioni" })).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Livelli" }).click();
+  await layers.getByRole("button", { name: `Nascondi ${sectionLabel}` }).click();
+  await expect(page.locator('[data-section-id="hero"]')).toHaveCount(0);
+  await layers.getByRole("button", { name: `Mostra ${sectionLabel}` }).click();
+  await expect(page.locator('[data-section-id="hero"]')).toBeVisible();
+
+  await page.getByRole("button", { name: "Esporta progetto" }).click();
+  const projectPromise = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Salva progetto modificabile (.hstudio)" }).click();
+  const project = await projectPromise;
+  const projectPath = await project.path();
+  if (!projectPath) throw new Error("Il file progetto scaricato non è disponibile per il test.");
+  await page.getByLabel("Seleziona un progetto .hstudio").setInputFiles({
+    name: project.suggestedFilename(),
+    mimeType: "application/zip",
+    buffer: await readFile(projectPath),
+  });
+
+  await page.getByRole("button", { name: "Livelli" }).click();
+  const restoredLayers = page.getByRole("complementary", { name: "Livelli" });
+  await expect(restoredLayers.getByRole("button", { name: `Sblocca ${sectionLabel}` }))
+    .toHaveAttribute("aria-pressed", "true");
+  await expect(title).toHaveAttribute("contenteditable", "false");
+
+  await page.getByRole("button", { name: "Apri modalità codice" }).click();
+  await expect(page.getByLabel("HTML · index.html")).not.toHaveValue(/data-layer-locked/);
+  await page.getByRole("button", { name: "Torna alla pagina visuale" }).click();
+  await page.getByRole("button", { name: "Livelli" }).click();
+  await page.getByRole("complementary", { name: "Livelli" })
+    .getByRole("button", { name: `Sblocca ${sectionLabel}` })
+    .click();
+  await expect(title).toHaveAttribute("contenteditable", "true");
+});
+
 test("opens version 1 .hstudio projects with all layers visible", async ({ page }) => {
   await page.goto("/studio");
   const legacyManifest = {
@@ -817,6 +875,49 @@ test("migrates version 6 projects with default layer text styles", async ({ page
   await expect(page.getByRole("group", { name: "Dimensione del testo" })
     .getByRole("button", { name: "Eredita" }))
     .toHaveAttribute("aria-pressed", "true");
+});
+
+test("migrates version 7 projects with no locked layers", async ({ page }) => {
+  await page.goto("/studio");
+  const legacyManifest = {
+    format: "hstudio",
+    version: 7,
+    mode: "visual",
+    visual: {
+      activity: "",
+      startMode: "suggested",
+      sections: ["hero"],
+      hiddenLayerIds: [],
+      sectionAlignments: { hero: { desktop: "left" } },
+      sectionSpacings: { hero: { desktop: "spacious" } },
+      sectionFieldOrders: { hero: ["title", "body", "button"] },
+      layerTextStyles: {},
+      content: { brand: "", sections: {} },
+      theme: "navy",
+      layout: "spacious",
+    },
+    code: {
+      html: { name: "index.html", path: "files/html/main.html" },
+      css: [],
+      js: [],
+    },
+  };
+  const archive = zipSync({
+    "manifest.json": strToU8(JSON.stringify(legacyManifest)),
+    "files/html/main.html": strToU8("<!doctype html><html><body></body></html>"),
+  });
+  await page.getByLabel("Seleziona un progetto .hstudio").setInputFiles({
+    name: "legacy-v7.hstudio",
+    mimeType: "application/zip",
+    buffer: Buffer.from(archive),
+  });
+
+  await expect(page.getByRole("status").filter({ hasText: 'Progetto "legacy-v7.hstudio" aperto.' }))
+    .toBeVisible();
+  await page.getByRole("button", { name: "Livelli" }).click();
+  await expect(page.getByRole("complementary", { name: "Livelli" })
+    .getByRole("button", { name: "Blocca Apertura · titolo e pulsante" }))
+    .toHaveAttribute("aria-pressed", "false");
 });
 
 test("reorders page sections by dragging in the canvas", async ({ page }) => {

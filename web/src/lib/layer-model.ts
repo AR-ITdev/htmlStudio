@@ -87,6 +87,11 @@ export function pruneHiddenLayerIds(hiddenLayerIds: string[], sections: SectionI
   return hiddenLayerIds.filter((id) => availableIds.has(id));
 }
 
+export function pruneLockedLayerIds(lockedLayerIds: string[], sections: SectionId[]) {
+  const availableIds = new Set(getHideableLayerIds(sections));
+  return lockedLayerIds.filter((id) => availableIds.has(id));
+}
+
 export function pruneSectionAlignments(
   sectionAlignments: SectionAlignmentOverrides,
   sections: SectionId[],

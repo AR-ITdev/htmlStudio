@@ -2,11 +2,11 @@
 
 ## Stato
 
-Formato v7 implementato; sono supportate le migrazioni da v1 a v6.
+Formato v8 implementato; sono supportate le migrazioni da v1 a v7.
 
 ## Archivio
 
-`.hstudio` è un archivio ZIP locale, distinto dallo ZIP statico del sito. Il manifest corrente usa `format: "hstudio"` e `version: 7`; versioni future o non valide vengono rifiutate senza sostituire il progetto aperto. Ogni versione successiva conserva la lettura delle precedenti tramite migrazioni esplicite.
+`.hstudio` è un archivio ZIP locale, distinto dallo ZIP statico del sito. Il manifest corrente usa `format: "hstudio"` e `version: 8`; versioni future o non valide vengono rifiutate senza sostituire il progetto aperto. Ogni versione successiva conserva la lettura delle precedenti tramite migrazioni esplicite.
 
 ```text
 manifest.json
@@ -26,8 +26,9 @@ Il manifest conserva la modalità dell'editor, lo stato visuale e i riferimenti 
 - **v5:** override responsive della spaziatura interna delle sezioni.
 - **v6:** ordine personalizzato dei contenuti testuali all'interno delle sezioni.
 - **v7:** override di colore e dimensione relativa del testo per sezioni e singoli elementi.
+- **v8:** livelli bloccati, con blocco ereditato dai discendenti della sezione.
 
-Le versioni precedenti inizializzano i campi introdotti successivamente con i rispettivi valori predefiniti. Gli ordini v6 devono contenere tutti e soli i campi previsti per la sezione, senza duplicati. Gli stili v7 sono salvati in `layerTextStyles`, indicizzati dagli ID stabili di sezione o elemento; sono ammessi i colori `ink`, `muted`, `accent` e `light` e le dimensioni relative `small`, `normal` e `large`. Le proprietà assenti ereditano lo stile del contenitore o quello predefinito; una dimensione esplicita dell'elemento sostituisce quella ereditata, senza moltiplicarsi con essa.
+Le versioni precedenti inizializzano i campi introdotti successivamente con i rispettivi valori predefiniti. Gli ordini v6 devono contenere tutti e soli i campi previsti per la sezione, senza duplicati. Gli stili v7 sono salvati in `layerTextStyles`, indicizzati dagli ID stabili di sezione o elemento; sono ammessi i colori `ink`, `muted`, `accent` e `light` e le dimensioni relative `small`, `normal` e `large`. Le proprietà assenti ereditano lo stile del contenitore o quello predefinito; una dimensione esplicita dell'elemento sostituisce quella ereditata, senza moltiplicarsi con essa. Il campo v8 `lockedLayerIds` contiene gli ID di livelli bloccati validi e distinti; i progetti v1–v7 inizializzano il campo vuoto.
 
 Il loader rifiuta stili associati a livelli non presenti nella pagina e proprietà o valori non supportati.
 
