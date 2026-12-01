@@ -2,6 +2,8 @@ import {
   sectionDefinitions,
   type EditableCode,
   type SectionAlignmentOverrides,
+  type SectionSpacingOverrides,
+  type SectionSpacing,
   type Device,
   type Layout,
   type ProjectAsset,
@@ -17,6 +19,7 @@ type PreviewInput = {
   hiddenLayerIds: string[];
   layout: Layout;
   sectionAlignments: SectionAlignmentOverrides;
+  sectionSpacings: SectionSpacingOverrides;
   sections: SectionId[];
   theme: Theme;
 };
@@ -34,6 +37,38 @@ const sectionFlexAlignments: Record<SectionTextAlignment, string> = {
   center: "center",
   right: "flex-end",
 };
+const sectionPadding: Record<Device, Record<SectionSpacing, { section: string; hero: string }>> = {
+  desktop: {
+    compact: { section: "16px", hero: "24px" },
+    comfortable: { section: "24px", hero: "32px" },
+    spacious: { section: "36px", hero: "40px" },
+  },
+  tablet: {
+    compact: { section: "12px", hero: "16px" },
+    comfortable: { section: "20px", hero: "24px" },
+    spacious: { section: "28px", hero: "32px" },
+  },
+  phone: {
+    compact: { section: "10px", hero: "12px" },
+    comfortable: { section: "16px", hero: "18px" },
+    spacious: { section: "20px", hero: "20px" },
+  },
+};
+
+export function getSectionSpacingValue(
+  sectionSpacings: SectionSpacingOverrides,
+  sectionId: SectionId,
+  device: Device,
+) {
+  const overrides = sectionSpacings[sectionId];
+  if (overrides?.[device]) return overrides[device];
+  if (device === "phone" && overrides?.tablet) return overrides.tablet;
+  return overrides?.desktop;
+}
+
+export function getSectionPadding(spacing: SectionSpacing, isHero: boolean, device: Device) {
+  return sectionPadding[device][spacing][isHero ? "hero" : "section"];
+}
 
 function escapeHtml(value: string) {
   return value.replace(/[&<>"']/g, (character) => {
@@ -126,30 +161,50 @@ function createPageMarkup({
   };
 }
 
-function createAlignmentRules(sectionAlignments: SectionAlignmentOverrides, device: Device) {
-  return Object.entries(sectionAlignments)
-    .map(([sectionId, overrides]) => {
-      const alignment = overrides?.[device];
-      if (!alignment) return "";
-      const heroAlignment = sectionId === "hero"
-        ? `align-items:${sectionFlexAlignments[alignment]};`
+function createSectionStyleRules(
+  sectionAlignments: SectionAlignmentOverrides,
+  sectionSpacings: SectionSpacingOverrides,
+  device: Device,
+) {
+  const sectionIds = new Set(
+    [...Object.keys(sectionAlignments), ...Object.keys(sectionSpacings)]
+      .filter((sectionId): sectionId is SectionId => sectionId in sectionDefinitions),
+  );
+  return [...sectionIds]
+    .map((sectionId) => {
+      const declarations: string[] = [];
+      const alignment = sectionAlignments[sectionId]?.[device];
+      if (alignment) {
+        declarations.push(`text-align:${alignment};`);
+        if (sectionId === "hero") {
+          declarations.push(`align-items:${sectionFlexAlignments[alignment]};`);
+        }
+      }
+      const spacing = getSectionSpacingValue(sectionSpacings, sectionId, device);
+      if (spacing) {
+        declarations.push(`padding:${getSectionPadding(spacing, sectionId === "hero", device)};`);
+      }
+      return declarations.length
+        ? `[data-section-id="${sectionId}"]{${declarations.join("")}}`
         : "";
-      return `[data-section-id="${sectionId}"]{text-align:${alignment};${heroAlignment}}`;
     })
     .join("");
 }
 
-function createResponsiveAlignmentCss(sectionAlignments: SectionAlignmentOverrides) {
-  const desktopRules = createAlignmentRules(sectionAlignments, "desktop");
-  const tabletRules = createAlignmentRules(sectionAlignments, "tablet");
-  const phoneRules = createAlignmentRules(sectionAlignments, "phone");
+function createResponsiveSectionStyleCss(
+  sectionAlignments: SectionAlignmentOverrides,
+  sectionSpacings: SectionSpacingOverrides,
+) {
+  const desktopRules = createSectionStyleRules(sectionAlignments, sectionSpacings, "desktop");
+  const tabletRules = createSectionStyleRules(sectionAlignments, sectionSpacings, "tablet");
+  const phoneRules = createSectionStyleRules(sectionAlignments, sectionSpacings, "phone");
   return `${desktopRules}${tabletRules ? `@media(max-width:760px){${tabletRules}}` : ""}${phoneRules ? `@media(max-width:520px){${phoneRules}}` : ""}`;
 }
 
 function pageCss(input: PreviewInput) {
   const page = createPageMarkup(input);
   const css = `:root{--preview-ink:${page.colors.ink};--preview-accent:${page.colors.accent};--preview-paper:${page.colors.paper};--preview-gap:${page.spacing}}*{box-sizing:border-box}html{font-family:Arial,Helvetica,sans-serif}body{margin:0;color:#263d4a;background:var(--preview-paper);line-height:1.55}.preview-site-header,.preview-site-footer{display:flex;min-height:52px;align-items:center;justify-content:space-between;gap:12px;padding:12px 22px;border-bottom:1px solid rgba(36,70,91,.12)}.preview-site-header strong,.preview-site-footer strong{overflow:hidden;color:var(--preview-ink);font-family:Georgia,serif;font-size:14px;text-overflow:ellipsis;white-space:nowrap}.preview-site-header nav{display:flex;gap:16px;color:#78838a;font-size:11px}.preview-content{display:grid;gap:var(--preview-gap);padding:20px}.preview-section{padding:24px;border:1px solid rgba(36,70,91,.11);background:rgba(255,255,255,.55)}.preview-hero{display:flex;min-height:250px;flex-direction:column;align-items:flex-start;justify-content:center;padding:36px;background:var(--preview-ink);color:#fff}.preview-section-kicker{display:block;color:#94772e;font-size:10px;font-weight:800;letter-spacing:.12em;text-transform:uppercase}.preview-hero .preview-section-kicker{color:var(--preview-accent)}.preview-section h2{max-width:90%;margin:8px 0 0;color:var(--preview-ink);font-family:Georgia,serif;font-size:clamp(22px,4vw,36px);font-weight:500;letter-spacing:-.04em;line-height:1.1}.preview-hero h2{color:#fff;font-size:clamp(30px,5vw,48px)}.preview-section p{max-width:540px;margin:10px 0 0;color:#73818a;font-size:14px;line-height:1.7;white-space:pre-wrap}.preview-hero p{color:#d4dbe0}.preview-section button{min-height:38px;margin-top:16px;padding:0 16px;border:0;color:#192f40;background:var(--preview-accent);font-size:12px;font-weight:750}.preview-placeholder{color:#9aa2a6!important;font-style:italic}.preview-site-footer{border-top:1px solid rgba(36,70,91,.12);border-bottom:0;color:#8b969a;font-size:10px}.preview-site-footer strong{font-family:Arial,Helvetica,sans-serif;font-size:10px}.preview-empty{min-height:250px}.preview-empty p{color:#73818a}@media(max-width:520px){.preview-site-header,.preview-site-footer{padding-inline:13px}.preview-site-header nav{gap:8px;font-size:9px}.preview-content{padding:12px}.preview-section{padding:16px}.preview-hero{min-height:200px;padding:20px}.preview-section h2{font-size:24px}.preview-hero h2{font-size:30px}}`;
-  return `${css}${createResponsiveAlignmentCss(input.sectionAlignments)}`;
+  return `${css}${createResponsiveSectionStyleCss(input.sectionAlignments, input.sectionSpacings)}`;
 }
 
 function ensureDocument(html: string) {

@@ -11,7 +11,9 @@ import {
   type ProjectContent,
   type SectionContent,
   type SectionAlignmentOverrides,
+  type SectionSpacingOverrides,
   type SectionId,
+  type SectionSpacing,
   type SectionTextAlignment,
   type Theme,
   type VisualEditorState,
@@ -24,8 +26,8 @@ import {
 import { getHideableLayerIds } from "@/lib/layer-model";
 
 const formatName = "hstudio";
-const formatVersion = 4;
-const supportedFormatVersions = new Set([1, 2, 3, formatVersion]);
+const formatVersion = 5;
+const supportedFormatVersions = new Set([1, 2, 3, 4, formatVersion]);
 const manifestPath = "manifest.json";
 const maxAssetBytes = 20 * 1024 * 1024;
 const maxArchiveBytes = 100 * 1024 * 1024;
@@ -37,6 +39,7 @@ const activityIds = new Set(activities.map((activity) => activity.id));
 const sectionIds = new Set(Object.keys(sectionDefinitions));
 const themeIds = new Set<Theme>(["navy", "olive", "plum"]);
 const sectionAlignmentValues = new Set<SectionTextAlignment>(["left", "center", "right"]);
+const sectionSpacingValues = new Set<SectionSpacing>(["compact", "comfortable", "spacious"]);
 const deviceIds = new Set<Device>(["desktop", "tablet", "phone"]);
 const visualModes = new Set(["suggested", "blank"]);
 const codeModes = new Set<EditorMode>(["visual", "code"]);
@@ -104,6 +107,7 @@ function validateVisualState(value: unknown, version: number): VisualEditorState
   }
 
   const parsedSectionAlignments: SectionAlignmentOverrides = {};
+  const parsedSectionSpacings: SectionSpacingOverrides = {};
   const activeSections = new Set(sections as SectionId[]);
   if (version >= 3 && !isRecord(value.sectionAlignments)) {
     throw new Error("Il progetto contiene allineamenti di sezione non validi.");
@@ -142,6 +146,28 @@ function validateVisualState(value: unknown, version: number): VisualEditorState
     }
   }
 
+  if (version >= 5 && !isRecord(value.sectionSpacings)) {
+    throw new Error("Il progetto contiene spaziature di sezione non valide.");
+  } else if (version >= 5 && isRecord(value.sectionSpacings)) {
+    for (const [sectionId, spacingValue] of Object.entries(value.sectionSpacings)) {
+      if (!activeSections.has(sectionId as SectionId) || !isRecord(spacingValue)) {
+        throw new Error("Il progetto contiene spaziature di sezione non valide.");
+      }
+      for (const [device, spacing] of Object.entries(spacingValue)) {
+        if (
+          !deviceIds.has(device as Device) ||
+          typeof spacing !== "string" ||
+          !sectionSpacingValues.has(spacing as SectionSpacing)
+        ) {
+          throw new Error("Il progetto contiene spaziature di sezione non valide.");
+        }
+        const overrides = parsedSectionSpacings[sectionId as SectionId] ?? {};
+        overrides[device as Device] = spacing as SectionSpacing;
+        parsedSectionSpacings[sectionId as SectionId] = overrides;
+      }
+    }
+  }
+
   const sectionContent: ProjectContent["sections"] = {};
   for (const [sectionId, sectionValue] of Object.entries(content.sections)) {
     if (!sectionIds.has(sectionId) || !isRecord(sectionValue)) {
@@ -164,6 +190,7 @@ function validateVisualState(value: unknown, version: number): VisualEditorState
     sections: sections as SectionId[],
     hiddenLayerIds: hiddenLayerIds as string[],
     sectionAlignments: parsedSectionAlignments,
+    sectionSpacings: parsedSectionSpacings,
     content: { brand: content.brand, sections: sectionContent },
     theme: theme as Theme,
     layout,

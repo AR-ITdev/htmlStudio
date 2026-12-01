@@ -208,6 +208,69 @@ test("overrides section alignment per device, inherits, resets, and exports resp
   await expect(page.locator('[data-section-id="about"]')).toHaveCSS("text-align", "center");
 });
 
+test("applies responsive spacing to multiple sections and persists it", async ({ page }) => {
+  await page.goto("/studio");
+  await page.getByRole("button", { name: "Livelli" }).click();
+  const layers = page.getByRole("complementary", { name: "Livelli" });
+  const aboutLayer = layers.getByRole("button", { name: "Presentazione dell'attività", exact: true });
+  await aboutLayer.click();
+  await layers.getByRole("button", { name: "Apertura · titolo e pulsante", exact: true })
+    .click({ modifiers: ["ControlOrMeta"] });
+
+  await page.getByRole("button", { name: "Aspetto" }).click();
+  const spacingGroup = page.getByRole("group", { name: "Spaziatura interna delle sezioni" });
+  await expect(page.getByText(
+    "Valori di spaziatura misti nelle sezioni selezionate. Scegli un valore per uniformarle.",
+  )).toBeVisible();
+  await spacingGroup.getByRole("button", { name: "Ampia" }).click();
+  await expect(page.locator('[data-section-id="about"]')).toHaveCSS("padding-top", "36px");
+  await expect(page.locator('[data-section-id="hero"]')).toHaveCSS("padding-top", "40px");
+
+  await page.getByRole("button", { name: "Anteprima tablet" }).click();
+  await expect(page.getByText(
+    "Alcune sezioni ereditano la spaziatura. Modifica per creare override specifici.",
+  )).toBeVisible();
+  await spacingGroup.getByRole("button", { name: "Compatta" }).click();
+  await expect(page.locator('[data-section-id="about"]')).toHaveCSS("padding-top", "12px");
+  await expect(page.locator('[data-section-id="hero"]')).toHaveCSS("padding-top", "16px");
+
+  await page.getByRole("button", { name: "Anteprima telefono" }).click();
+  await expect(page.locator('[data-section-id="about"]')).toHaveCSS("padding-top", "10px");
+  await spacingGroup.getByRole("button", { name: "Standard" }).click();
+  await expect(page.locator('[data-section-id="about"]')).toHaveCSS("padding-top", "16px");
+  await page.getByRole("button", { name: "Esporta progetto" }).click();
+  const projectPromise = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Salva progetto modificabile (.hstudio)" }).click();
+  const project = await projectPromise;
+  const projectPath = await project.path();
+  if (!projectPath) throw new Error("Il file progetto scaricato non è disponibile per il test.");
+  await page.getByLabel("Seleziona un progetto .hstudio").setInputFiles({
+    name: project.suggestedFilename(),
+    mimeType: "application/zip",
+    buffer: await readFile(projectPath),
+  });
+
+  await page.getByRole("button", { name: "Apri modalità codice" }).click();
+  await expect(page.getByLabel("CSS · styles.css")).toHaveValue(/padding:36px/);
+  await expect(page.getByLabel("CSS · styles.css")).toHaveValue(/@media\(max-width:760px\).*padding:12px/);
+  await expect(page.getByLabel("CSS · styles.css")).toHaveValue(/@media\(max-width:520px\).*padding:16px/);
+
+  await page.getByRole("button", { name: "Torna alla pagina visuale" }).click();
+  await page.getByRole("button", { name: "Anteprima tablet" }).click();
+  await page.getByRole("button", { name: "Livelli" }).click();
+  const restoredLayers = page.getByRole("complementary", { name: "Livelli" });
+  await restoredLayers.getByRole("button", { name: "Presentazione dell'attività", exact: true }).click();
+  await restoredLayers.getByRole("button", { name: "Apertura · titolo e pulsante", exact: true })
+    .click({ modifiers: ["ControlOrMeta"] });
+  await page.getByRole("button", { name: "Aspetto" }).click();
+  await page.getByRole("button", { name: "Ripristina spaziatura ereditata" }).click();
+  await expect(page.locator('[data-section-id="about"]')).toHaveCSS("padding-top", "28px");
+  await page.getByRole("button", { name: "Annulla" }).click();
+  await expect(page.locator('[data-section-id="about"]')).toHaveCSS("padding-top", "12px");
+  await page.getByRole("button", { name: "Ripristina", exact: true }).click();
+  await expect(page.locator('[data-section-id="about"]')).toHaveCSS("padding-top", "28px");
+});
+
 test("hides and restores a layer across preview, generated HTML, and .hstudio", async ({ page }) => {
   await page.goto("/studio");
 
@@ -399,6 +462,43 @@ test("migrates version 3 alignments to the desktop breakpoint", async ({ page })
   await expect(page.locator('[data-section-id="hero"]')).toHaveCSS("text-align", "center");
   await page.getByRole("button", { name: "Anteprima telefono" }).click();
   await expect(page.locator('[data-section-id="hero"]')).toHaveCSS("text-align", "center");
+});
+
+test("opens version 4 projects without section spacing overrides", async ({ page }) => {
+  await page.goto("/studio");
+  const legacyManifest = {
+    format: "hstudio",
+    version: 4,
+    mode: "visual",
+    visual: {
+      activity: "",
+      startMode: "suggested",
+      sections: ["hero"],
+      hiddenLayerIds: [],
+      sectionAlignments: { hero: { desktop: "center" } },
+      content: { brand: "", sections: {} },
+      theme: "navy",
+      layout: "spacious",
+    },
+    code: {
+      html: { name: "index.html", path: "files/html/main.html" },
+      css: [],
+      js: [],
+    },
+  };
+  const archive = zipSync({
+    "manifest.json": strToU8(JSON.stringify(legacyManifest)),
+    "files/html/main.html": strToU8("<!doctype html><html><body></body></html>"),
+  });
+  await page.getByLabel("Seleziona un progetto .hstudio").setInputFiles({
+    name: "legacy-v4.hstudio",
+    mimeType: "application/zip",
+    buffer: Buffer.from(archive),
+  });
+
+  await expect(page.getByRole("status").filter({ hasText: 'Progetto "legacy-v4.hstudio" aperto.' })).toBeVisible();
+  await expect(page.locator('[data-section-id="hero"]')).toHaveCSS("text-align", "center");
+  await expect(page.locator('[data-section-id="hero"]')).toHaveCSS("padding-top", "40px");
 });
 
 test("reorders page sections by dragging in the canvas", async ({ page }) => {

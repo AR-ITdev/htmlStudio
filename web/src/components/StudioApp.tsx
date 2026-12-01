@@ -25,6 +25,7 @@ import {
   type Device,
   type EditableCode,
   type SectionAlignmentOverrides,
+  type SectionSpacing,
   type StartMode,
   type Layout,
   type ProjectContent,
@@ -36,11 +37,14 @@ import {
 import {
   createCodePreviewDocument,
   createEditableCode,
+  getSectionPadding,
+  getSectionSpacingValue,
 } from "@/lib/preview-document";
 import {
   createLayerTree,
   pruneHiddenLayerIds,
   pruneSectionAlignments,
+  pruneSectionSpacings,
   type LayerNode,
 } from "@/lib/layer-model";
 import {
@@ -93,6 +97,7 @@ const initialVisualEditorState: VisualEditorState = {
   sections: [...suggestedSections],
   hiddenLayerIds: [],
   sectionAlignments: {},
+  sectionSpacings: {},
   content: { brand: "", sections: {} },
   theme: "navy",
   layout: "spacious",
@@ -151,6 +156,11 @@ const sectionAlignmentOptions: { id: SectionTextAlignment; label: string }[] = [
   { id: "left", label: "Sinistra" },
   { id: "center", label: "Centro" },
   { id: "right", label: "Destra" },
+];
+const sectionSpacingOptions: { id: SectionSpacing; label: string }[] = [
+  { id: "compact", label: "Compatta" },
+  { id: "comfortable", label: "Standard" },
+  { id: "spacious", label: "Ampia" },
 ];
 const sectionFlexAlignments: Record<
   SectionTextAlignment,
@@ -433,6 +443,11 @@ function getSectionAlignment(
   return overrides?.desktop;
 }
 
+function getDefaultSectionSpacing(sectionId: SectionId, layout: Layout): SectionSpacing {
+  if (layout === "compact") return "compact";
+  return sectionId === "hero" ? "spacious" : "comfortable";
+}
+
 function getHstudioFileName(htmlName: string) {
   const baseName = htmlName
     .replace(/\.html?$/i, "")
@@ -450,6 +465,7 @@ export function StudioApp() {
     sections,
     hiddenLayerIds,
     sectionAlignments,
+    sectionSpacings,
     content,
     theme,
     layout,
@@ -501,6 +517,16 @@ export function StudioApp() {
   const hasInheritedSectionAlignment =
     device !== "desktop" &&
     selectedSectionIds.some((sectionId) => !sectionAlignments[sectionId]?.[device]);
+  const selectedSpacings = new Set(
+    selectedSectionIds.map(
+      (sectionId) =>
+        getSectionSpacingValue(sectionSpacings, sectionId, device) ?? getDefaultSectionSpacing(sectionId, layout),
+    ),
+  );
+  const selectedSectionSpacing = selectedSpacings.size === 1 ? [...selectedSpacings][0] : null;
+  const hasInheritedSectionSpacing =
+    device !== "desktop" &&
+    selectedSectionIds.some((sectionId) => !sectionSpacings[sectionId]?.[device]);
   const layerTree = useMemo(() => createLayerTree(sections), [sections]);
   const filteredActivities = useMemo(() => {
     const query = search.trim().toLocaleLowerCase("it");
@@ -518,11 +544,12 @@ export function StudioApp() {
               hiddenLayerIds,
               layout,
               sectionAlignments,
+              sectionSpacings,
               sections,
               theme,
             }),
       ),
-    [codeMode, content, draftCode, hiddenLayerIds, layout, sectionAlignments, sections, selectedActivity?.label, theme],
+    [codeMode, content, draftCode, hiddenLayerIds, layout, sectionAlignments, sectionSpacings, sections, selectedActivity?.label, theme],
   );
   const previewWidth =
     device === "desktop" ? "min(100%, 980px)" : device === "tablet" ? "min(100%, 720px)" : "min(100%, 390px)";
@@ -639,6 +666,7 @@ export function StudioApp() {
       hiddenLayerIds,
       layout,
       sectionAlignments,
+      sectionSpacings,
       sections,
       theme,
     });
@@ -721,6 +749,45 @@ export function StudioApp() {
     });
   }
 
+  function updateSelectedSectionSpacing(spacing: SectionSpacing) {
+    if (
+      selectedSectionIds.every(
+        (sectionId) =>
+          (getSectionSpacingValue(sectionSpacings, sectionId, device) ?? getDefaultSectionSpacing(sectionId, layout)) === spacing,
+      )
+    ) {
+      return;
+    }
+    const nextSpacings = { ...sectionSpacings };
+    for (const sectionId of selectedSectionIds) {
+      nextSpacings[sectionId] = {
+        ...sectionSpacings[sectionId],
+        [device]: spacing,
+      };
+    }
+    commitVisualChange({
+      ...visualHistory.present,
+      sectionSpacings: nextSpacings,
+    });
+  }
+
+  function resetSelectedSectionSpacing() {
+    if (!selectedSectionIds.some((sectionId) => sectionSpacings[sectionId]?.[device])) return;
+    const nextSpacings = { ...sectionSpacings };
+    for (const sectionId of selectedSectionIds) {
+      const current = nextSpacings[sectionId];
+      if (!current?.[device]) continue;
+      const overrides = { ...current };
+      delete overrides[device];
+      if (Object.keys(overrides).length) nextSpacings[sectionId] = overrides;
+      else delete nextSpacings[sectionId];
+    }
+    commitVisualChange({
+      ...visualHistory.present,
+      sectionSpacings: nextSpacings,
+    });
+  }
+
   function toggleLayerVisibility(node: LayerNode) {
     if (node.kind === "page") return;
     const nextHiddenLayerIds = hiddenLayerIds.includes(node.id)
@@ -746,6 +813,7 @@ export function StudioApp() {
       sections: nextSections,
       hiddenLayerIds: pruneHiddenLayerIds(hiddenLayerIds, nextSections),
       sectionAlignments: pruneSectionAlignments(sectionAlignments, nextSections),
+      sectionSpacings: pruneSectionSpacings(sectionSpacings, nextSections),
     });
     setSelectedLayerIds(["page"]);
     setStructureMessage(
@@ -800,6 +868,7 @@ export function StudioApp() {
       sections: nextSections,
       hiddenLayerIds: pruneHiddenLayerIds(hiddenLayerIds, nextSections),
       sectionAlignments: pruneSectionAlignments(sectionAlignments, nextSections),
+      sectionSpacings: pruneSectionSpacings(sectionSpacings, nextSections),
     });
     setSelectedLayerIds((current) => {
       const remaining = current.filter(
@@ -1146,6 +1215,16 @@ export function StudioApp() {
             const bodyPlaceholder = "Aggiungi qui le informazioni che vuoi condividere.";
             const hints = activity ? activityHints[activity]?.[sectionId] : undefined;
             const alignment = getSectionAlignment(sectionAlignments, sectionId, device);
+            const spacing = getSectionSpacingValue(sectionSpacings, sectionId, device);
+            const sectionStyle = {
+              ...(alignment
+                ? {
+                    textAlign: alignment,
+                    alignItems: isHero ? sectionFlexAlignments[alignment] : undefined,
+                  }
+                : {}),
+              ...(spacing ? { padding: getSectionPadding(spacing, isHero, device) } : {}),
+            };
 
             return (
               <section
@@ -1154,10 +1233,7 @@ export function StudioApp() {
                 data-layer-id={`section:${sectionId}`}
                 data-layer-kind="section"
                 data-selected-layer={selectedLayerIds.includes(`section:${sectionId}`) ? "true" : undefined}
-                style={alignment ? {
-                  textAlign: alignment,
-                  alignItems: isHero ? sectionFlexAlignments[alignment] : undefined,
-                } : undefined}
+                style={Object.keys(sectionStyle).length ? sectionStyle : undefined}
                 key={sectionId}
                 onClick={(event) => {
                   const target = event.target instanceof Element ? event.target : null;
@@ -1601,12 +1677,50 @@ export function StudioApp() {
                     )}
                     {device !== "desktop" && (
                       <button
-                        className={styles.inheritAlignmentButton}
+                        className={styles.inheritStyleButton}
                         type="button"
                         disabled={!selectedSectionIds.some((sectionId) => sectionAlignments[sectionId]?.[device])}
                         onClick={resetSelectedSectionAlignment}
                       >
                         Ripristina valore ereditato
+                      </button>
+                    )}
+                    <h4>
+                      Spaziatura interna delle sezioni selezionate · {devices.find((item) => item.id === device)?.label}
+                    </h4>
+                    <div className={`${styles.modeButtons} ${styles.alignmentOptions}`} role="group" aria-label="Spaziatura interna delle sezioni">
+                      {sectionSpacingOptions.map((item) => (
+                        <button
+                          key={item.id}
+                          type="button"
+                          aria-pressed={selectedSectionSpacing === item.id}
+                          onClick={() => updateSelectedSectionSpacing(item.id)}
+                        >
+                          {item.label}
+                        </button>
+                      ))}
+                    </div>
+                    {selectedSpacings.size > 1 && (
+                      <p className={styles.panelHint} role="status">
+                        Valori di spaziatura misti nelle sezioni selezionate. Scegli un valore per uniformarle.
+                      </p>
+                    )}
+                    {selectedSpacings.size <= 1 && hasInheritedSectionSpacing && (
+                      <p className={styles.panelHint} role="status">
+                        {selectedSectionIds.length === 1
+                          ? "Spaziatura ereditata da un formato più ampio. Modifica per creare un override."
+                          : "Alcune sezioni ereditano la spaziatura. Modifica per creare override specifici."}
+                      </p>
+                    )}
+                    {selectedSectionIds.some((sectionId) => sectionSpacings[sectionId]?.[device]) && (
+                      <button
+                        className={styles.inheritStyleButton}
+                        type="button"
+                        onClick={resetSelectedSectionSpacing}
+                      >
+                        {device === "desktop"
+                          ? "Ripristina spaziatura predefinita"
+                          : "Ripristina spaziatura ereditata"}
                       </button>
                     )}
                   </>

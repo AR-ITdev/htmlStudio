@@ -2,6 +2,7 @@ import {
   fieldLabels,
   sectionDefinitions,
   type SectionAlignmentOverrides,
+  type SectionSpacingOverrides,
   type SectionId,
 } from "@/lib/studio-data";
 
@@ -59,6 +60,18 @@ export function pruneSectionAlignments(
   for (const sectionId of sections) {
     const alignment = sectionAlignments[sectionId];
     if (alignment) retained[sectionId] = alignment;
+  }
+  return retained;
+}
+
+export function pruneSectionSpacings(
+  sectionSpacings: SectionSpacingOverrides,
+  sections: SectionId[],
+) {
+  const retained: SectionSpacingOverrides = {};
+  for (const sectionId of sections) {
+    const spacing = sectionSpacings[sectionId];
+    if (spacing) retained[sectionId] = spacing;
   }
   return retained;
 }

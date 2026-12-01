@@ -106,7 +106,7 @@
 .contextMenu button:focus-visible,
 .codeAssetActions button:focus-visible,
 .returnVisualButton:focus-visible,
-.inheritAlignmentButton:focus-visible {
+.inheritStyleButton:focus-visible {
   outline: 2px solid #f2c94c;
   outline-offset: 2px;
 }
@@ -641,7 +641,7 @@
 .addSectionGrid button,
 .codeAssetActions button,
 .returnVisualButton,
-.inheritAlignmentButton {
+.inheritStyleButton {
   min-height: 36px;
   padding: 7px 9px;
   border: 1px solid #3b3e45;
@@ -662,17 +662,17 @@
   background: #28261f;
 }
 
-.inheritAlignmentButton {
+.inheritStyleButton {
   margin-top: 7px;
 }
 
-.inheritAlignmentButton:hover:not(:disabled) {
+.inheritStyleButton:hover:not(:disabled) {
   border-color: #ac9148;
   color: #f2df9e;
   background: #28261f;
 }
 
-.inheritAlignmentButton:disabled {
+.inheritStyleButton:disabled {
   cursor: not-allowed;
   opacity: .5;
 }
