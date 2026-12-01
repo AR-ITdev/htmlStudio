@@ -1086,6 +1086,30 @@ test("rejects a corrupt .hstudio file without replacing unsaved work", async ({ 
   await expect(page.getByText("Modifiche non salvate")).toBeVisible();
 });
 
+test("rejects .hstudio paths with parent segments without replacing unsaved work", async ({ page }) => {
+  await page.goto("/studio");
+
+  const title = page.getByRole("textbox", { name: "Titolo · Apertura · titolo e pulsante" });
+  await title.click();
+  await page.keyboard.insertText("Modifica da preservare");
+  await page.getByRole("button", { name: "Esporta progetto" }).click();
+  const archive = zipSync({
+    "manifest.json": strToU8("{}"),
+    "files/../outside.txt": strToU8("non deve essere estratto"),
+  });
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.getByLabel("Seleziona un progetto .hstudio").setInputFiles({
+    name: "percorso-non-valido.hstudio",
+    mimeType: "application/zip",
+    buffer: Buffer.from(archive),
+  });
+
+  await expect(page.getByText("L'archivio contiene un percorso non consentito.", { exact: true }))
+    .toBeVisible();
+  await expect(title).toHaveText("Modifica da preservare");
+  await expect(page.getByText("Modifiche non salvate")).toBeVisible();
+});
+
 test("rejects .hstudio styles for unknown layers without replacing unsaved work", async ({ page }) => {
   await page.goto("/studio");
 
