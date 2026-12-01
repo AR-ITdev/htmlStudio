@@ -30,7 +30,7 @@ Il manifest conserva la modalità dell'editor, lo stato visuale e i riferimenti 
 
 Le versioni precedenti inizializzano i campi introdotti successivamente con i rispettivi valori predefiniti. Gli ordini v6 devono contenere tutti e soli i campi previsti per la sezione, senza duplicati. Gli stili v7 sono salvati in `layerTextStyles`, indicizzati dagli ID stabili di sezione o elemento; sono ammessi i colori `ink`, `muted`, `accent` e `light` e le dimensioni relative `small`, `normal` e `large`. Le proprietà assenti ereditano lo stile del contenitore o quello predefinito; una dimensione esplicita dell'elemento sostituisce quella ereditata, senza moltiplicarsi con essa. Il campo v8 `lockedLayerIds` contiene gli ID di livelli bloccati validi e distinti; i progetti v1–v7 inizializzano il campo vuoto.
 
-Il loader rifiuta stili associati a livelli non presenti nella pagina e proprietà o valori non supportati.
+Il loader rifiuta stili associati a livelli non presenti nella pagina, proprietà o valori non supportati e ID di blocco duplicati o non presenti nella pagina.
 
 ## Limiti
 
