@@ -12,6 +12,7 @@ import {
   type ChangeEvent,
   type ClipboardEvent,
   type DragEvent,
+  type CSSProperties,
   type FocusEvent,
   type KeyboardEvent,
   type MouseEvent,
@@ -26,6 +27,9 @@ import {
   type ContentKey,
   type Device,
   type EditableCode,
+  type LayerTextColor,
+  type LayerTextSize,
+  type LayerTextStyle,
   type SectionAlignmentOverrides,
   type SectionSpacing,
   type StartMode,
@@ -46,6 +50,7 @@ import {
   createLayerTree,
   getOrderedSectionFields,
   pruneHiddenLayerIds,
+  pruneLayerTextStyles,
   pruneSectionAlignments,
   pruneSectionFieldOrders,
   pruneSectionSpacings,
@@ -95,6 +100,53 @@ type IconName =
   | "eyeOff";
 
 const maxHistoryEntries = 50;
+const layerTextColorCss: Record<LayerTextColor, string> = {
+  ink: "var(--preview-ink)",
+  muted: "#73818a",
+  accent: "var(--preview-accent)",
+  light: "#fff",
+};
+const layerTextSizeScales: Record<LayerTextSize, string> = {
+  small: "0.85",
+  normal: "1",
+  large: "1.2",
+};
+const layerTextColorOptions: { id: LayerTextColor | null; label: string }[] = [
+  { id: null, label: "Eredita" },
+  { id: "ink", label: "Testo" },
+  { id: "muted", label: "Secondario" },
+  { id: "accent", label: "Accento" },
+  { id: "light", label: "Chiaro" },
+];
+const layerTextSizeOptions: { id: LayerTextSize | null; label: string }[] = [
+  { id: null, label: "Eredita" },
+  { id: "small", label: "Piccola" },
+  { id: "normal", label: "Normale" },
+  { id: "large", label: "Grande" },
+];
+type LayerStyleCSSProperties = CSSProperties & {
+  "--section-text-color"?: string;
+  "--section-font-scale"?: string;
+  "--element-text-color"?: string;
+  "--element-font-scale"?: string;
+};
+
+function getLayerStyleVariables(
+  style: LayerTextStyle | undefined,
+  scope: "section" | "element",
+): LayerStyleCSSProperties {
+  if (scope === "section") {
+    return {
+      "--section-text-color": style?.color ? layerTextColorCss[style.color] : undefined,
+      "--section-font-scale": style?.size ? layerTextSizeScales[style.size] : undefined,
+    };
+  }
+  return {
+    "--element-text-color": style?.color ? layerTextColorCss[style.color] : undefined,
+    "--element-font-scale": style?.size ? layerTextSizeScales[style.size] : undefined,
+  };
+}
+
 const initialVisualEditorState: VisualEditorState = {
   activity: "",
   startMode: "suggested",
@@ -103,6 +155,7 @@ const initialVisualEditorState: VisualEditorState = {
   sectionAlignments: {},
   sectionSpacings: {},
   sectionFieldOrders: {},
+  layerTextStyles: {},
   content: { brand: "", sections: {} },
   theme: "navy",
   layout: "spacious",
@@ -375,6 +428,7 @@ function InlineText({
   className,
   multiline = false,
   layerId,
+  style,
   selected = false,
   onSelect,
   onCommit,
@@ -385,6 +439,7 @@ function InlineText({
   className?: string;
   multiline?: boolean;
   layerId?: string;
+  style?: LayerStyleCSSProperties;
   selected?: boolean;
   onSelect?: () => void;
   onCommit: (value: string) => void;
@@ -449,12 +504,16 @@ function InlineText({
       data-layer-id={layerId}
       data-layer-kind={layerId ? "element" : undefined}
       data-selected-layer={selected ? "true" : undefined}
+      style={style}
       onFocus={(event) => {
         selectPlaceholder(event.currentTarget);
         onSelect?.();
       }}
       onMouseDown={handleMouseDown}
-      onClick={(event) => selectPlaceholder(event.currentTarget)}
+      onClick={(event) => {
+        selectPlaceholder(event.currentTarget);
+        onSelect?.();
+      }}
       onBlur={commit}
       onKeyDown={handleKeyDown}
       onPaste={pastePlainText}
@@ -503,6 +562,7 @@ export function StudioApp() {
     sectionAlignments,
     sectionSpacings,
     sectionFieldOrders,
+    layerTextStyles,
     content,
     theme,
     layout,
@@ -543,9 +603,30 @@ export function StudioApp() {
   const contextMenuRef = useRef<HTMLDivElement>(null);
 
   const selectedActivity = activities.find((item) => item.id === activity);
+  const layerTree = useMemo(
+    () => createLayerTree(sections, sectionFieldOrders),
+    [sections, sectionFieldOrders],
+  );
+  const layerNodesById = useMemo(() => {
+    const nodes = new Map<string, LayerNode>();
+    const visit = (node: LayerNode) => {
+      nodes.set(node.id, node);
+      node.children?.forEach(visit);
+    };
+    visit(layerTree);
+    return nodes;
+  }, [layerTree]);
+  const selectedStyleIds = selectedLayerIds.flatMap((id) => {
+    const styleId = layerNodesById.get(id)?.styleId;
+    return styleId ? [styleId] : [];
+  });
+  const canEditSelectedLayerStyles =
+    selectedStyleIds.length > 0 && selectedStyleIds.length === selectedLayerIds.length;
   const selectedSectionIds = sections.filter((sectionId) =>
     selectedLayerIds.includes(`section:${sectionId}`),
   );
+  const selectedLayersAreSections =
+    selectedSectionIds.length > 0 && selectedSectionIds.length === selectedLayerIds.length;
   const selectedAlignments = new Set(
     selectedSectionIds.map((sectionId) => getSectionAlignment(sectionAlignments, sectionId, device) ?? "left"),
   );
@@ -564,10 +645,16 @@ export function StudioApp() {
   const hasInheritedSectionSpacing =
     device !== "desktop" &&
     selectedSectionIds.some((sectionId) => !sectionSpacings[sectionId]?.[device]);
-  const layerTree = useMemo(
-    () => createLayerTree(sections, sectionFieldOrders),
-    [sections, sectionFieldOrders],
+  const selectedLayerTextColors = new Set<LayerTextColor | "inherit">(
+    selectedStyleIds.map((id) => layerTextStyles[id]?.color ?? "inherit"),
   );
+  const selectedLayerTextSizes = new Set<LayerTextSize | "inherit">(
+    selectedStyleIds.map((id) => layerTextStyles[id]?.size ?? "inherit"),
+  );
+  const selectedLayerTextColor =
+    selectedLayerTextColors.size === 1 ? [...selectedLayerTextColors][0] : "mixed";
+  const selectedLayerTextSize =
+    selectedLayerTextSizes.size === 1 ? [...selectedLayerTextSizes][0] : "mixed";
   const filteredActivities = useMemo(() => {
     const query = search.trim().toLocaleLowerCase("it");
     return activities.filter((item) => item.label.toLocaleLowerCase("it").includes(query));
@@ -582,6 +669,7 @@ export function StudioApp() {
               activity: selectedActivity?.label ?? "",
               content,
               hiddenLayerIds,
+              layerTextStyles,
               layout,
               sectionAlignments,
               sectionFieldOrders,
@@ -590,7 +678,7 @@ export function StudioApp() {
               theme,
             }),
       ),
-    [codeMode, content, draftCode, hiddenLayerIds, layout, sectionAlignments, sectionFieldOrders, sectionSpacings, sections, selectedActivity?.label, theme],
+    [codeMode, content, draftCode, hiddenLayerIds, layerTextStyles, layout, sectionAlignments, sectionFieldOrders, sectionSpacings, sections, selectedActivity?.label, theme],
   );
   const previewWidth =
     device === "desktop" ? "min(100%, 980px)" : device === "tablet" ? "min(100%, 720px)" : "min(100%, 390px)";
@@ -705,6 +793,7 @@ export function StudioApp() {
       activity: selectedActivity?.label ?? "",
       content,
       hiddenLayerIds,
+      layerTextStyles,
       layout,
       sectionAlignments,
       sectionFieldOrders,
@@ -720,22 +809,18 @@ export function StudioApp() {
 
   function selectLayer(node: LayerNode, additive = false) {
     if (additive) {
-      if (node.kind !== "section") {
-        setLayerMessage("La selezione multipla è disponibile solo tra sezioni.");
+      if (node.kind === "page") {
+        setLayerMessage("La pagina non può essere combinata con altri livelli.");
         return;
       }
-      if (selectedLayerIds.length === 1 && selectedLayerIds[0] === "page") {
-        setSelectedLayerIds([node.id]);
-      } else if (selectedLayerIds.every((id) => id.startsWith("section:"))) {
-        setSelectedLayerIds((current) =>
-          current.includes(node.id)
-            ? current.length > 1 ? current.filter((id) => id !== node.id) : current
-            : [...current, node.id],
-        );
-      } else {
-        setLayerMessage("Per selezionare più sezioni, usa Ctrl/Cmd e scegli solo sezioni.");
-        return;
-      }
+      setSelectedLayerIds((current) => {
+        const selected = current.includes("page") ? [] : current;
+        if (selected.includes(node.id)) {
+          const next = selected.filter((id) => id !== node.id);
+          return next.length ? next : [node.id];
+        }
+        return [...selected, node.id];
+      });
     } else {
       setSelectedLayerIds([node.id]);
     }
@@ -745,12 +830,46 @@ export function StudioApp() {
     const target = Array.from(document.querySelectorAll<HTMLElement>("[data-layer-id]"))
       .find((element) => element.dataset.layerId === node.id);
     target?.scrollIntoView({ block: "center" });
-    if (target?.isContentEditable) target.focus();
+    if (target?.isContentEditable && !additive) target.focus();
   }
 
   function selectLayerId(id: string) {
     setSelectedLayerIds([id]);
     setLayerMessage("");
+  }
+
+  function updateSelectedLayerTextColor(color: LayerTextColor | null) {
+    let changed = false;
+    const nextStyles = { ...layerTextStyles };
+    for (const styleId of selectedStyleIds) {
+      const current = nextStyles[styleId] ?? {};
+      if (current.color === (color ?? undefined)) continue;
+      const next = { ...current };
+      if (color) next.color = color;
+      else delete next.color;
+      if (next.color === undefined && next.size === undefined) delete nextStyles[styleId];
+      else nextStyles[styleId] = next;
+      changed = true;
+    }
+    if (!changed) return;
+    commitVisualChange({ ...visualHistory.present, layerTextStyles: nextStyles });
+  }
+
+  function updateSelectedLayerTextSize(size: LayerTextSize | null) {
+    let changed = false;
+    const nextStyles = { ...layerTextStyles };
+    for (const styleId of selectedStyleIds) {
+      const current = nextStyles[styleId] ?? {};
+      if (current.size === (size ?? undefined)) continue;
+      const next = { ...current };
+      if (size) next.size = size;
+      else delete next.size;
+      if (next.color === undefined && next.size === undefined) delete nextStyles[styleId];
+      else nextStyles[styleId] = next;
+      changed = true;
+    }
+    if (!changed) return;
+    commitVisualChange({ ...visualHistory.present, layerTextStyles: nextStyles });
   }
 
   function updateSelectedSectionAlignment(alignment: SectionTextAlignment) {
@@ -857,6 +976,7 @@ export function StudioApp() {
       sectionAlignments: pruneSectionAlignments(sectionAlignments, nextSections),
       sectionFieldOrders: pruneSectionFieldOrders(sectionFieldOrders, nextSections),
       sectionSpacings: pruneSectionSpacings(sectionSpacings, nextSections),
+      layerTextStyles: pruneLayerTextStyles(layerTextStyles, nextSections),
     });
     setSelectedLayerIds(["page"]);
     setStructureMessage(
@@ -936,6 +1056,7 @@ export function StudioApp() {
       sectionAlignments: pruneSectionAlignments(sectionAlignments, nextSections),
       sectionFieldOrders: pruneSectionFieldOrders(sectionFieldOrders, nextSections),
       sectionSpacings: pruneSectionSpacings(sectionSpacings, nextSections),
+      layerTextStyles: pruneLayerTextStyles(layerTextStyles, nextSections),
     });
     setSelectedLayerIds((current) => {
       const remaining = current.filter(
@@ -1252,6 +1373,7 @@ export function StudioApp() {
               label="Nome dell'attività"
               className={styles.previewBrand}
               layerId="element:brand"
+              style={getLayerStyleVariables(layerTextStyles["element:brand"], "element")}
               selected={selectedLayerIds.includes("element:brand")}
               onSelect={() => selectLayerId("element:brand")}
               onCommit={updateBrand}
@@ -1284,6 +1406,7 @@ export function StudioApp() {
             const alignment = getSectionAlignment(sectionAlignments, sectionId, device);
             const spacing = getSectionSpacingValue(sectionSpacings, sectionId, device);
             const sectionStyle = {
+              ...getLayerStyleVariables(layerTextStyles[`section:${sectionId}`], "section"),
               ...(alignment
                 ? {
                     textAlign: alignment,
@@ -1303,6 +1426,10 @@ export function StudioApp() {
                         label={`Titolo · ${definition.label}`}
                         className={styles.previewTitle}
                         layerId={`element:${sectionId}:title`}
+                        style={getLayerStyleVariables(
+                          layerTextStyles[`element:${sectionId}:title`],
+                          "element",
+                        )}
                         selected={selectedLayerIds.includes(`element:${sectionId}:title`)}
                         onSelect={() => selectLayerId(`element:${sectionId}:title`)}
                         onCommit={(value) => updateSectionContent(sectionId, "title", value)}
@@ -1319,6 +1446,10 @@ export function StudioApp() {
                         className={styles.previewBody}
                         multiline
                         layerId={`element:${sectionId}:body`}
+                        style={getLayerStyleVariables(
+                          layerTextStyles[`element:${sectionId}:body`],
+                          "element",
+                        )}
                         selected={selectedLayerIds.includes(`element:${sectionId}:body`)}
                         onSelect={() => selectLayerId(`element:${sectionId}:body`)}
                         onCommit={(value) => updateSectionContent(sectionId, "body", value)}
@@ -1333,6 +1464,10 @@ export function StudioApp() {
                       label={`Pulsante · ${definition.label}`}
                       className={styles.previewButton}
                       layerId={`element:${sectionId}:button`}
+                      style={getLayerStyleVariables(
+                        layerTextStyles[`element:${sectionId}:button`],
+                        "element",
+                      )}
                       selected={selectedLayerIds.includes(`element:${sectionId}:button`)}
                       onSelect={() => selectLayerId(`element:${sectionId}:button`)}
                       onCommit={(value) => updateSectionContent(sectionId, "button", value)}
@@ -1605,7 +1740,7 @@ export function StudioApp() {
             {activePanel === "layers" && (
               <section aria-labelledby="layers-panel-title">
                 <h3 id="layers-panel-title">Livelli della pagina</h3>
-                <p className={styles.panelHint}>Seleziona un livello per raggiungerlo nel canvas. Usa Ctrl/Cmd+clic per selezionare più sezioni, i pulsanti su/giù per riordinare i contenuti e l&apos;icona dell&apos;occhio per mostrarli o nasconderli.</p>
+                <p className={styles.panelHint}>Seleziona un livello per raggiungerlo nel canvas. Usa Ctrl/Cmd+clic per selezionare più livelli; Aspetto mostrerà solo le proprietà condivise. I pulsanti su/giù riordinano i contenuti e l&apos;icona dell&apos;occhio li mostra o nasconde.</p>
                 <ol className={styles.layerTree} aria-label="Gerarchia dei livelli">
                   <LayerTreeItem
                     node={layerTree}
@@ -1725,7 +1860,47 @@ export function StudioApp() {
                     </button>
                   ))}
                 </div>
-                {selectedSectionIds.length > 0 && (
+                {canEditSelectedLayerStyles && (
+                  <>
+                    <h4>Colore del testo nei livelli selezionati</h4>
+                    <div className={`${styles.modeButtons} ${styles.alignmentOptions}`} role="group" aria-label="Colore del testo">
+                      {layerTextColorOptions.map((item) => (
+                        <button
+                          key={item.id ?? "inherit"}
+                          type="button"
+                          aria-pressed={selectedLayerTextColor === (item.id ?? "inherit")}
+                          onClick={() => updateSelectedLayerTextColor(item.id)}
+                        >
+                          {item.label}
+                        </button>
+                      ))}
+                    </div>
+                    {selectedLayerTextColors.size > 1 && (
+                      <p className={styles.panelHint} role="status">
+                        Valori misti per il colore del testo. Scegli un colore per uniformarli.
+                      </p>
+                    )}
+                    <h4>Dimensione del testo nei livelli selezionati</h4>
+                    <div className={`${styles.modeButtons} ${styles.alignmentOptions}`} role="group" aria-label="Dimensione del testo">
+                      {layerTextSizeOptions.map((item) => (
+                        <button
+                          key={item.id ?? "inherit"}
+                          type="button"
+                          aria-pressed={selectedLayerTextSize === (item.id ?? "inherit")}
+                          onClick={() => updateSelectedLayerTextSize(item.id)}
+                        >
+                          {item.label}
+                        </button>
+                      ))}
+                    </div>
+                    {selectedLayerTextSizes.size > 1 && (
+                      <p className={styles.panelHint} role="status">
+                        Valori misti per la dimensione del testo. Scegli una dimensione per uniformarli.
+                      </p>
+                    )}
+                  </>
+                )}
+                {selectedLayersAreSections && (
                   <>
                     <h4>
                       Allineamento delle sezioni selezionate · {devices.find((item) => item.id === device)?.label}

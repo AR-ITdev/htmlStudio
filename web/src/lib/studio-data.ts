@@ -66,6 +66,17 @@ export type SectionSpacingOverrides = Partial<
   Record<SectionId, Partial<Record<Device, SectionSpacing>>>
 >;
 export type SectionFieldOrders = Partial<Record<SectionId, ContentKey[]>>;
+export type LayerTextColor = "ink" | "muted" | "accent" | "light";
+export type LayerTextSize = "small" | "normal" | "large";
+export type LayerTextStyle = {
+  color?: LayerTextColor;
+  size?: LayerTextSize;
+};
+export type LayerStyleId =
+  | `section:${SectionId}`
+  | "element:brand"
+  | `element:${SectionId}:${ContentKey}`;
+export type LayerTextStyles = Partial<Record<LayerStyleId, LayerTextStyle>>;
 export type Theme = "navy" | "olive" | "plum";
 export type Layout = "spacious" | "compact";
 export type Device = "desktop" | "tablet" | "phone";
@@ -77,6 +88,7 @@ export type VisualEditorState = {
   sectionAlignments: SectionAlignmentOverrides;
   sectionSpacings: SectionSpacingOverrides;
   sectionFieldOrders: SectionFieldOrders;
+  layerTextStyles: LayerTextStyles;
   content: ProjectContent;
   theme: Theme;
   layout: Layout;

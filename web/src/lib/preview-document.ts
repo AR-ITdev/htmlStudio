@@ -2,6 +2,9 @@ import {
   sectionDefinitions,
   type EditableCode,
   type ContentKey,
+  type LayerTextColor,
+  type LayerTextSize,
+  type LayerTextStyles,
   type SectionAlignmentOverrides,
   type SectionFieldOrders,
   type SectionSpacingOverrides,
@@ -20,6 +23,7 @@ type PreviewInput = {
   activity: string;
   content: ProjectContent;
   hiddenLayerIds: string[];
+  layerTextStyles: LayerTextStyles;
   layout: Layout;
   sectionAlignments: SectionAlignmentOverrides;
   sectionFieldOrders: SectionFieldOrders;
@@ -35,6 +39,17 @@ const themeColors: Record<Theme, { ink: string; accent: string; paper: string }>
   navy: { ink: "#24465b", accent: "#f2c94c", paper: "#fbfaf6" },
   olive: { ink: "#48533e", accent: "#c2aa68", paper: "#f4f0e2" },
   plum: { ink: "#55404e", accent: "#c7a2a3", paper: "#f6f0ed" },
+};
+const layerTextColors: Record<LayerTextColor, string> = {
+  ink: "var(--preview-ink)",
+  muted: "#73818a",
+  accent: "var(--preview-accent)",
+  light: "#fff",
+};
+const layerTextSizeScales: Record<LayerTextSize, number> = {
+  small: 0.85,
+  normal: 1,
+  large: 1.2,
 };
 const sectionFlexAlignments: Record<SectionTextAlignment, string> = {
   left: "flex-start",
@@ -125,7 +140,9 @@ function createPageMarkup({
   const colors = themeColors[theme];
   const brand = content.brand.trim() || "Il nome della tua attività";
   const hidden = new Set(hiddenLayerIds);
-  const brandMarkup = hidden.has("element:brand") ? "" : `<strong>${escapeHtml(brand)}</strong>`;
+  const brandMarkup = hidden.has("element:brand")
+    ? ""
+    : `<strong data-layer-id="element:brand">${escapeHtml(brand)}</strong>`;
   const sectionMarkup = sections
     .filter((sectionId) => !hidden.has(`section:${sectionId}`))
     .map((sectionId) => {
@@ -141,14 +158,14 @@ function createPageMarkup({
       const bodyClass = values.body?.trim() ? "" : "preview-placeholder";
       const titleMarkup = hidden.has(`element:${sectionId}:title`)
         ? ""
-        : `<h2 class="${titleClass}">${escapeHtml(title)}</h2>`;
+        : `<h2 class="${titleClass}" data-layer-id="element:${sectionId}:title">${escapeHtml(title)}</h2>`;
       const bodyMarkup =
         definition.fields.includes("body") && !hidden.has(`element:${sectionId}:body`)
-          ? `<p class="${bodyClass}">${escapeHtml(body)}</p>`
+          ? `<p class="${bodyClass}" data-layer-id="element:${sectionId}:body">${escapeHtml(body)}</p>`
           : "";
       const buttonMarkup =
         definition.fields.some((field) => field === "button") && !hidden.has(`element:${sectionId}:button`)
-          ? `<button type="button">${escapeHtml(button)}</button>`
+          ? `<button type="button" data-layer-id="element:${sectionId}:button">${escapeHtml(button)}</button>`
           : "";
       const fieldMarkup: Record<ContentKey, string> = {
         title: titleMarkup,
@@ -159,7 +176,7 @@ function createPageMarkup({
         .map((field) => fieldMarkup[field])
         .join("");
 
-      return `<section class="${className}" data-section-id="${sectionId}"><span class="preview-section-kicker">${escapeHtml(kicker)}</span>${orderedContent}</section>`;
+      return `<section class="${className}" data-section-id="${sectionId}" data-layer-id="section:${sectionId}"><span class="preview-section-kicker">${escapeHtml(kicker)}</span>${orderedContent}</section>`;
     })
     .join("");
   const emptyMarkup = sections.length
@@ -172,6 +189,26 @@ function createPageMarkup({
     markup: `<header class="preview-site-header">${brandMarkup}<nav aria-label="Menu della pagina"><span>La tua pagina</span><span>Contatti</span></nav></header><main class="preview-content">${sectionMarkup}${emptyMarkup}</main><footer class="preview-site-footer">${brandMarkup}<span>Creato con Landing Builder</span></footer>`,
     spacing: layout === "compact" ? "12px" : "20px",
   };
+}
+
+function createLayerTextStyleRules(layerTextStyles: LayerTextStyles) {
+  const overrides: string[] = [];
+
+  for (const [layerId, style] of Object.entries(layerTextStyles)) {
+    if (!style.color && !style.size) continue;
+
+    const scope = layerId.startsWith("section:") ? "section" : "element";
+    const declarations = [
+      style.color ? `--${scope}-text-color:${layerTextColors[style.color]};` : "",
+      style.size ? `--${scope}-font-scale:${layerTextSizeScales[style.size]};` : "",
+    ].join("");
+    overrides.push(`[data-layer-id="${layerId}"]{${declarations}}`);
+  }
+
+  if (!overrides.length) return "";
+  const responsiveRules = `.preview-section h2{color:var(--element-text-color,var(--section-text-color,var(--preview-ink)));font-size:calc(clamp(22px,4vw,36px)*var(--section-font-scale,1)*var(--element-font-scale,1))}.preview-hero h2{color:var(--element-text-color,var(--section-text-color,#fff));font-size:calc(clamp(30px,5vw,48px)*var(--section-font-scale,1)*var(--element-font-scale,1))}.preview-section p{color:var(--element-text-color,var(--section-text-color,#73818a));font-size:calc(14px*var(--section-font-scale,1)*var(--element-font-scale,1))}.preview-hero p{color:var(--element-text-color,var(--section-text-color,#d4dbe0))}.preview-section button{color:var(--element-text-color,var(--section-text-color,#192f40));font-size:calc(12px*var(--section-font-scale,1)*var(--element-font-scale,1))}.preview-site-header strong{color:var(--element-text-color,var(--preview-ink));font-size:calc(14px*var(--element-font-scale,1))}.preview-site-footer strong{color:var(--element-text-color,var(--preview-ink));font-size:calc(10px*var(--element-font-scale,1))}.preview-section h2.preview-placeholder,.preview-section p.preview-placeholder{color:var(--element-text-color,var(--section-text-color,#9aa2a6))!important}`;
+  const phoneRules = `@media(max-width:520px){.preview-section h2{font-size:calc(24px*var(--section-font-scale,1)*var(--element-font-scale,1))}.preview-hero h2{font-size:calc(30px*var(--section-font-scale,1)*var(--element-font-scale,1))}}`;
+  return `${overrides.join("")}${responsiveRules}${phoneRules}`;
 }
 
 function createSectionStyleRules(
@@ -217,7 +254,7 @@ function createResponsiveSectionStyleCss(
 function pageCss(input: PreviewInput) {
   const page = createPageMarkup(input);
   const css = `:root{--preview-ink:${page.colors.ink};--preview-accent:${page.colors.accent};--preview-paper:${page.colors.paper};--preview-gap:${page.spacing}}*{box-sizing:border-box}html{font-family:Arial,Helvetica,sans-serif}body{margin:0;color:#263d4a;background:var(--preview-paper);line-height:1.55}.preview-site-header,.preview-site-footer{display:flex;min-height:52px;align-items:center;justify-content:space-between;gap:12px;padding:12px 22px;border-bottom:1px solid rgba(36,70,91,.12)}.preview-site-header strong,.preview-site-footer strong{overflow:hidden;color:var(--preview-ink);font-family:Georgia,serif;font-size:14px;text-overflow:ellipsis;white-space:nowrap}.preview-site-header nav{display:flex;gap:16px;color:#78838a;font-size:11px}.preview-content{display:grid;gap:var(--preview-gap);padding:20px}.preview-section{padding:24px;border:1px solid rgba(36,70,91,.11);background:rgba(255,255,255,.55)}.preview-hero{display:flex;min-height:250px;flex-direction:column;align-items:flex-start;justify-content:center;padding:36px;background:var(--preview-ink);color:#fff}.preview-section-kicker{display:block;color:#94772e;font-size:10px;font-weight:800;letter-spacing:.12em;text-transform:uppercase}.preview-hero .preview-section-kicker{color:var(--preview-accent)}.preview-section h2{max-width:90%;margin:8px 0 0;color:var(--preview-ink);font-family:Georgia,serif;font-size:clamp(22px,4vw,36px);font-weight:500;letter-spacing:-.04em;line-height:1.1}.preview-hero h2{color:#fff;font-size:clamp(30px,5vw,48px)}.preview-section p{max-width:540px;margin:10px 0 0;color:#73818a;font-size:14px;line-height:1.7;white-space:pre-wrap}.preview-hero p{color:#d4dbe0}.preview-section button{min-height:38px;margin-top:16px;padding:0 16px;border:0;color:#192f40;background:var(--preview-accent);font-size:12px;font-weight:750}.preview-placeholder{color:#9aa2a6!important;font-style:italic}.preview-site-footer{border-top:1px solid rgba(36,70,91,.12);border-bottom:0;color:#8b969a;font-size:10px}.preview-site-footer strong{font-family:Arial,Helvetica,sans-serif;font-size:10px}.preview-empty{min-height:250px}.preview-empty p{color:#73818a}@media(max-width:520px){.preview-site-header,.preview-site-footer{padding-inline:13px}.preview-site-header nav{gap:8px;font-size:9px}.preview-content{padding:12px}.preview-section{padding:16px}.preview-hero{min-height:200px;padding:20px}.preview-section h2{font-size:24px}.preview-hero h2{font-size:30px}}`;
-  return `${css}${createResponsiveSectionStyleCss(input.sectionAlignments, input.sectionSpacings)}`;
+  return `${css}${createResponsiveSectionStyleCss(input.sectionAlignments, input.sectionSpacings)}${createLayerTextStyleRules(input.layerTextStyles)}`;
 }
 
 function ensureDocument(html: string) {

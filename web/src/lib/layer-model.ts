@@ -5,6 +5,8 @@ import {
   type SectionFieldOrders,
   type SectionSpacingOverrides,
   type ContentKey,
+  type LayerStyleId,
+  type LayerTextStyles,
   type SectionId,
 } from "@/lib/studio-data";
 
@@ -12,6 +14,7 @@ export type LayerNode = {
   id: string;
   kind: "page" | "section" | "element";
   label: string;
+  styleId?: LayerStyleId;
   sectionId?: SectionId;
   field?: ContentKey;
   children?: LayerNode[];
@@ -41,15 +44,23 @@ export function createLayerTree(
     kind: "page",
     label: "Pagina",
     children: [
-      { id: "element:brand", kind: "element", label: "Nome dell'attività" },
+      {
+        id: "element:brand",
+        styleId: "element:brand",
+        kind: "element",
+        label: "Nome dell'attività",
+      },
       ...sections.map((sectionId) => {
         const definition = sectionDefinitions[sectionId];
         return {
           id: `section:${sectionId}`,
+          styleId: `section:${sectionId}` as LayerStyleId,
           kind: "section" as const,
           label: definition.label,
+          sectionId,
           children: getOrderedSectionFields(sectionId, sectionFieldOrders).map((field) => ({
             id: `element:${sectionId}:${field}`,
+            styleId: `element:${sectionId}:${field}` as LayerStyleId,
             kind: "element" as const,
             label: `${fieldLabels[field]} · ${definition.label}`,
             sectionId,
@@ -108,6 +119,26 @@ export function pruneSectionFieldOrders(
   for (const sectionId of sections) {
     const order = sectionFieldOrders[sectionId];
     if (order) retained[sectionId] = order;
+  }
+  return retained;
+}
+
+export function pruneLayerTextStyles(
+  layerTextStyles: LayerTextStyles,
+  sections: SectionId[],
+) {
+  const availableStyleIds = new Set<LayerStyleId>();
+  const visit = (node: LayerNode) => {
+    if (node.styleId) availableStyleIds.add(node.styleId);
+    node.children?.forEach(visit);
+  };
+  visit(createLayerTree(sections));
+
+  const retained: LayerTextStyles = {};
+  for (const [styleId, style] of Object.entries(layerTextStyles)) {
+    if (availableStyleIds.has(styleId as LayerStyleId)) {
+      retained[styleId as LayerStyleId] = style;
+    }
   }
   return retained;
 }

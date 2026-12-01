@@ -18,7 +18,7 @@ Editor visuale e modalità codice disponibili; modello iniziale pagina → sezio
 
 ## Specifica
 
-La struttura iniziale del manifest v1, le migrazioni fino alla versione corrente v6 e la validazione sono documentate in [editor-project-format.md](../specs/editor-project-format.md).
+La struttura iniziale del manifest v1, le migrazioni fino alla versione corrente v7 e la validazione sono documentate in [editor-project-format.md](../specs/editor-project-format.md).
 
 ## Verifiche
 
@@ -33,7 +33,7 @@ La struttura iniziale del manifest v1, le migrazioni fino alla versione corrente
 
 Completata il: 2026-12-01.
 
-Note: allineati i limiti storici di 20 MiB per file compresso/estratto, 100 MiB per archivio/totale estratto, manifest da 1 MiB e 10.000 voci. Il formato è stato evoluto dalle issue successive fino alla v6, mantenendo le migrazioni v1–v5. Verifica E2E dei limiti compressi e del numero di voci; salvataggio, ripristino, file corrotti e contenuti visuali/codice verificati su quattro browser.
+Note: allineati i limiti storici di 20 MiB per file compresso/estratto, 100 MiB per archivio/totale estratto, manifest da 1 MiB e 10.000 voci. Il formato è stato evoluto dalle issue successive fino alla v7, mantenendo le migrazioni v1–v6. Verifica E2E dei limiti compressi e del numero di voci; salvataggio, ripristino, file corrotti e contenuti visuali/codice verificati su quattro browser.
 
 ## Issue
 

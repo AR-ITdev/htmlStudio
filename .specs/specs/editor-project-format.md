@@ -2,11 +2,11 @@
 
 ## Stato
 
-Formato v6 implementato; sono supportate le migrazioni da v1 a v5.
+Formato v7 implementato; sono supportate le migrazioni da v1 a v6.
 
 ## Archivio
 
-`.hstudio` è un archivio ZIP locale, distinto dallo ZIP statico del sito. Il manifest corrente usa `format: "hstudio"` e `version: 6`; versioni future o non valide vengono rifiutate senza sostituire il progetto aperto. Ogni versione successiva conserva la lettura delle precedenti tramite migrazioni esplicite.
+`.hstudio` è un archivio ZIP locale, distinto dallo ZIP statico del sito. Il manifest corrente usa `format: "hstudio"` e `version: 7`; versioni future o non valide vengono rifiutate senza sostituire il progetto aperto. Ogni versione successiva conserva la lettura delle precedenti tramite migrazioni esplicite.
 
 ```text
 manifest.json
@@ -25,8 +25,11 @@ Il manifest conserva la modalità dell'editor, lo stato visuale e i riferimenti 
 - **v4:** override di allineamento per desktop, tablet e telefono.
 - **v5:** override responsive della spaziatura interna delle sezioni.
 - **v6:** ordine personalizzato dei contenuti testuali all'interno delle sezioni.
+- **v7:** override di colore e dimensione relativa del testo per sezioni e singoli elementi.
 
-Le versioni precedenti inizializzano i campi introdotti successivamente con i rispettivi valori predefiniti. Gli ordini v6 devono contenere tutti e soli i campi previsti per la sezione, senza duplicati.
+Le versioni precedenti inizializzano i campi introdotti successivamente con i rispettivi valori predefiniti. Gli ordini v6 devono contenere tutti e soli i campi previsti per la sezione, senza duplicati. Gli stili v7 sono salvati in `layerTextStyles`, indicizzati dagli ID stabili di sezione o elemento; sono ammessi i colori `ink`, `muted`, `accent` e `light` e le dimensioni relative `small`, `normal` e `large`. Le proprietà assenti ereditano lo stile del contenitore o quello predefinito.
+
+Il loader rifiuta stili associati a livelli non presenti nella pagina e proprietà o valori non supportati.
 
 ## Limiti
 

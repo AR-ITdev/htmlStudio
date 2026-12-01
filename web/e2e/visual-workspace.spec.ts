@@ -149,6 +149,97 @@ test("selects multiple sections, reports mixed alignment, and persists bulk chan
   await expect(page.getByLabel("CSS · styles.css")).toHaveValue(/text-align:center/);
 });
 
+test("shows only compatible controls for mixed layers and persists their text styles", async ({ page }) => {
+  await page.goto("/studio");
+  await page.getByRole("button", { name: "Livelli" }).click();
+  const layers = page.getByRole("complementary", { name: "Livelli" });
+  const heroTitleLayer = layers.getByRole("button", {
+    name: "Titolo della sezione · Apertura · titolo e pulsante",
+    exact: true,
+  });
+  await heroTitleLayer.click();
+
+  await page.getByRole("button", { name: "Aspetto" }).click();
+  await page.getByRole("group", { name: "Colore del testo" })
+    .getByRole("button", { name: "Accento" })
+    .click();
+  await page.getByRole("group", { name: "Dimensione del testo" })
+    .getByRole("button", { name: "Piccola" })
+    .click();
+
+  await page.getByRole("button", { name: "Livelli" }).click();
+  await layers.getByRole("button", { name: "Presentazione dell'attività", exact: true })
+    .click({ modifiers: ["ControlOrMeta"] });
+  await layers.getByRole("button", { name: "Testo · Servizi o prodotti", exact: true })
+    .click({ modifiers: ["ControlOrMeta"] });
+  await page.getByRole("button", { name: "Aspetto" }).click();
+
+  const colorGroup = page.getByRole("group", { name: "Colore del testo" });
+  const sizeGroup = page.getByRole("group", { name: "Dimensione del testo" });
+  await expect(colorGroup).toBeVisible();
+  await expect(sizeGroup).toBeVisible();
+  await expect(page.getByRole("group", { name: "Allineamento delle sezioni" })).toHaveCount(0);
+  await expect(page.getByRole("group", { name: "Spaziatura interna delle sezioni" })).toHaveCount(0);
+  await expect(page.getByText(
+    "Valori misti per il colore del testo. Scegli un colore per uniformarli.",
+  )).toBeVisible();
+  await expect(page.getByText(
+    "Valori misti per la dimensione del testo. Scegli una dimensione per uniformarli.",
+  )).toBeVisible();
+
+  const heroTitle = page.locator('[data-layer-id="element:hero:title"]');
+  const aboutSection = page.locator('[data-section-id="about"]');
+  const servicesBody = page.locator('[data-layer-id="element:services:body"]');
+  const titleBefore = await heroTitle.innerText();
+  const bodyBefore = await servicesBody.innerText();
+  const titleSizeBefore = await heroTitle.evaluate((element) =>
+    Number.parseFloat(getComputedStyle(element).fontSize),
+  );
+  await colorGroup.getByRole("button", { name: "Accento" }).click();
+  await sizeGroup.getByRole("button", { name: "Grande" }).click();
+
+  await expect(heroTitle).toHaveCSS("color", "rgb(242, 201, 76)");
+  await expect(aboutSection.locator("h2")).toHaveCSS("color", "rgb(242, 201, 76)");
+  await expect(aboutSection.locator("p")).toHaveCSS("color", "rgb(242, 201, 76)");
+  await expect(servicesBody).toHaveCSS("color", "rgb(242, 201, 76)");
+  await expect.poll(() =>
+    heroTitle.evaluate((element) => Number.parseFloat(getComputedStyle(element).fontSize)),
+  ).toBeGreaterThan(titleSizeBefore);
+  await expect(heroTitle).toHaveText(titleBefore);
+  await expect(servicesBody).toHaveText(bodyBefore);
+
+  const titleSizeAfter = await heroTitle.evaluate((element) =>
+    Number.parseFloat(getComputedStyle(element).fontSize),
+  );
+  await page.getByRole("button", { name: "Annulla" }).click();
+  await expect.poll(() =>
+    heroTitle.evaluate((element) => Number.parseFloat(getComputedStyle(element).fontSize)),
+  ).toBeLessThan(titleSizeAfter);
+  await page.getByRole("button", { name: "Ripristina", exact: true }).click();
+
+  await page.getByRole("button", { name: "Esporta progetto" }).click();
+  const projectPromise = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Salva progetto modificabile (.hstudio)" }).click();
+  const project = await projectPromise;
+  const projectPath = await project.path();
+  if (!projectPath) throw new Error("Il file progetto scaricato non è disponibile per il test.");
+  await page.getByLabel("Seleziona un progetto .hstudio").setInputFiles({
+    name: project.suggestedFilename(),
+    mimeType: "application/zip",
+    buffer: await readFile(projectPath),
+  });
+
+  await expect(heroTitle).toHaveCSS("color", "rgb(242, 201, 76)");
+  await expect(aboutSection.locator("p")).toHaveCSS("color", "rgb(242, 201, 76)");
+  await page.getByRole("button", { name: "Apri modalità codice" }).click();
+  await expect(page.getByLabel("CSS · styles.css"))
+    .toHaveValue(/\[data-layer-id="section:about"\]\{--section-text-color:var\(--preview-accent\);--section-font-scale:1\.2;\}/);
+  await expect(page.getByLabel("CSS · styles.css"))
+    .toHaveValue(/\[data-layer-id="element:hero:title"\]\{--element-text-color:var\(--preview-accent\);--element-font-scale:1\.2;\}/);
+  await expect(page.getByLabel("CSS · styles.css"))
+    .toHaveValue(/\[data-layer-id="element:services:body"\]\{--element-text-color:var\(--preview-accent\);--element-font-scale:1\.2;\}/);
+});
+
 test("overrides section alignment per device, inherits, resets, and exports responsive CSS", async ({ page }) => {
   await page.goto("/studio");
   await page.getByRole("button", { name: "Livelli" }).click();
@@ -590,6 +681,65 @@ test("migrates version 5 spacing projects with the default content order", async
   expect(aboutMarkup.indexOf("<h2")).toBeLessThan(aboutMarkup.indexOf("<p"));
 });
 
+test("migrates version 6 projects with default layer text styles", async ({ page }) => {
+  await page.goto("/studio");
+  const legacyManifest = {
+    format: "hstudio",
+    version: 6,
+    mode: "visual",
+    visual: {
+      activity: "",
+      startMode: "suggested",
+      sections: ["about"],
+      hiddenLayerIds: [],
+      sectionAlignments: { about: { desktop: "center" } },
+      sectionSpacings: { about: { desktop: "spacious" } },
+      sectionFieldOrders: { about: ["body", "title"] },
+      content: { brand: "", sections: {} },
+      theme: "navy",
+      layout: "spacious",
+    },
+    code: {
+      html: { name: "index.html", path: "files/html/main.html" },
+      css: [],
+      js: [],
+    },
+  };
+  const archive = zipSync({
+    "manifest.json": strToU8(JSON.stringify(legacyManifest)),
+    "files/html/main.html": strToU8("<!doctype html><html><body></body></html>"),
+  });
+  await page.getByLabel("Seleziona un progetto .hstudio").setInputFiles({
+    name: "legacy-v6.hstudio",
+    mimeType: "application/zip",
+    buffer: Buffer.from(archive),
+  });
+
+  await expect(page.getByRole("status").filter({ hasText: 'Progetto "legacy-v6.hstudio" aperto.' })).toBeVisible();
+  const aboutSection = page.locator('[data-section-id="about"]');
+  await expect(aboutSection).toHaveCSS("text-align", "center");
+  await expect(aboutSection).toHaveCSS("padding-top", "36px");
+  await expect.poll(() =>
+    aboutSection.evaluate((section) =>
+      Array.from(section.children)
+        .filter((child) => child.matches("h2, p"))
+        .map((child) => child.tagName),
+    ),
+  ).toEqual(["P", "H2"]);
+
+  await page.getByRole("button", { name: "Livelli" }).click();
+  await page.getByRole("complementary", { name: "Livelli" })
+    .getByRole("button", { name: "Presentazione dell'attività", exact: true })
+    .click();
+  await page.getByRole("button", { name: "Aspetto" }).click();
+  await expect(page.getByRole("group", { name: "Colore del testo" })
+    .getByRole("button", { name: "Eredita" }))
+    .toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("group", { name: "Dimensione del testo" })
+    .getByRole("button", { name: "Eredita" }))
+    .toHaveAttribute("aria-pressed", "true");
+});
+
 test("reorders page sections by dragging in the canvas", async ({ page }) => {
   await page.goto("/studio");
 
@@ -752,6 +902,54 @@ test("rejects a corrupt .hstudio file without replacing unsaved work", async ({ 
   });
 
   await expect(page.getByText("L'archivio .hstudio è danneggiato o non valido.", { exact: true })).toBeVisible();
+  await expect(title).toHaveText("Modifica da preservare");
+  await expect(page.getByText("Modifiche non salvate")).toBeVisible();
+});
+
+test("rejects .hstudio styles for unknown layers without replacing unsaved work", async ({ page }) => {
+  await page.goto("/studio");
+
+  const title = page.getByRole("textbox", { name: "Titolo · Apertura · titolo e pulsante" });
+  await title.click();
+  await page.keyboard.insertText("Modifica da preservare");
+  await page.getByRole("button", { name: "Esporta progetto" }).click();
+  await expect(page.getByText("Modifiche non salvate")).toBeVisible();
+  const invalidManifest = {
+    format: "hstudio",
+    version: 7,
+    mode: "visual",
+    visual: {
+      activity: "",
+      startMode: "suggested",
+      sections: ["hero"],
+      hiddenLayerIds: [],
+      sectionAlignments: {},
+      sectionSpacings: {},
+      sectionFieldOrders: { hero: ["title", "body", "button"] },
+      layerTextStyles: { page: { color: "accent" } },
+      content: { brand: "", sections: {} },
+      theme: "navy",
+      layout: "spacious",
+    },
+    code: {
+      html: { name: "index.html", path: "files/html/main.html" },
+      css: [],
+      js: [],
+    },
+  };
+  const archive = zipSync({
+    "manifest.json": strToU8(JSON.stringify(invalidManifest)),
+    "files/html/main.html": strToU8("<!doctype html><html><body></body></html>"),
+  });
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.getByLabel("Seleziona un progetto .hstudio").setInputFiles({
+    name: "stili-non-validi.hstudio",
+    mimeType: "application/zip",
+    buffer: Buffer.from(archive),
+  });
+
+  await expect(page.getByText("Il progetto contiene stili dei livelli non validi.", { exact: true }))
+    .toBeVisible();
   await expect(title).toHaveText("Modifica da preservare");
   await expect(page.getByText("Modifiche non salvate")).toBeVisible();
 });

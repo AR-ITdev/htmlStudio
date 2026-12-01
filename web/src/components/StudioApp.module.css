@@ -267,9 +267,9 @@
 }
 
 .previewBrand {
-  color: var(--preview-ink);
+  color: var(--element-text-color, var(--preview-ink));
   font-family: Georgia, serif;
-  font-size: 14px;
+  font-size: calc(14px * var(--element-font-scale, 1));
   font-weight: 700;
 }
 
@@ -349,9 +349,9 @@
 .previewSection h2 {
   max-width: 90%;
   margin: 8px 0 0;
-  color: var(--preview-ink);
+  color: var(--element-text-color, var(--section-text-color, var(--preview-ink)));
   font-family: Georgia, serif;
-  font-size: clamp(24px, 4vw, 38px);
+  font-size: calc(clamp(24px, 4vw, 38px) * var(--section-font-scale, 1));
   font-weight: 500;
   letter-spacing: -.04em;
   line-height: 1.12;
@@ -359,21 +359,21 @@
 
 .previewHero h2 {
   max-width: 700px;
-  color: #fff;
-  font-size: clamp(34px, 5vw, 56px);
+  color: var(--element-text-color, var(--section-text-color, #fff));
+  font-size: calc(clamp(34px, 5vw, 56px) * var(--section-font-scale, 1));
 }
 
 .previewSection p {
   max-width: 620px;
   margin: 12px 0 0;
-  color: #73818a;
-  font-size: 14px;
+  color: var(--element-text-color, var(--section-text-color, #73818a));
+  font-size: calc(14px * var(--section-font-scale, 1));
   line-height: 1.7;
   white-space: pre-wrap;
 }
 
 .previewHero p {
-  color: #d4dbe0;
+  color: var(--element-text-color, var(--section-text-color, #d4dbe0));
 }
 
 .previewButton {
@@ -382,10 +382,16 @@
   align-items: center;
   margin-top: 18px;
   padding: 0 16px;
-  color: #192f40;
+  color: var(--element-text-color, var(--section-text-color, #192f40));
   background: var(--preview-accent);
-  font-size: 12px;
+  font-size: calc(12px * var(--section-font-scale, 1) * var(--element-font-scale, 1));
   font-weight: 750;
+}
+
+.previewTitle,
+.previewBody {
+  color: var(--element-text-color, inherit);
+  font-size: calc(1em * var(--element-font-scale, 1));
 }
 
 .inlineText {
@@ -409,12 +415,12 @@
 }
 
 .inlinePlaceholder {
-  color: #9aa2a6;
+  color: var(--element-text-color, var(--section-text-color, #9aa2a6));
   font-style: italic;
 }
 
 .previewHero .inlinePlaceholder {
-  color: #c3ccd2;
+  color: var(--element-text-color, var(--section-text-color, #c3ccd2));
 }
 
 .dragHandle {

@@ -7,6 +7,10 @@ import {
   type Device,
   type EditableCode,
   type EditorMode,
+  type LayerTextColor,
+  type LayerTextSize,
+  type LayerTextStyles,
+  type LayerStyleId,
   type ProjectAsset,
   type ProjectContent,
   type SectionContent,
@@ -27,8 +31,8 @@ import {
 import { getHideableLayerIds } from "@/lib/layer-model";
 
 const formatName = "hstudio";
-const formatVersion = 6;
-const supportedFormatVersions = new Set([1, 2, 3, 4, 5, formatVersion]);
+const formatVersion = 7;
+const supportedFormatVersions = new Set([1, 2, 3, 4, 5, 6, formatVersion]);
 const manifestPath = "manifest.json";
 const maxAssetBytes = 20 * 1024 * 1024;
 const maxArchiveBytes = 100 * 1024 * 1024;
@@ -41,6 +45,8 @@ const sectionIds = new Set(Object.keys(sectionDefinitions));
 const themeIds = new Set<Theme>(["navy", "olive", "plum"]);
 const sectionAlignmentValues = new Set<SectionTextAlignment>(["left", "center", "right"]);
 const sectionSpacingValues = new Set<SectionSpacing>(["compact", "comfortable", "spacious"]);
+const layerTextColorValues = new Set<LayerTextColor>(["ink", "muted", "accent", "light"]);
+const layerTextSizeValues = new Set<LayerTextSize>(["small", "normal", "large"]);
 const deviceIds = new Set<Device>(["desktop", "tablet", "phone"]);
 const visualModes = new Set(["suggested", "blank"]);
 const codeModes = new Set<EditorMode>(["visual", "code"]);
@@ -190,6 +196,30 @@ function validateVisualState(value: unknown, version: number): VisualEditorState
     }
   }
 
+  const parsedLayerTextStyles: LayerTextStyles = {};
+  const availableLayerStyleIds = new Set(getHideableLayerIds(sections as SectionId[]));
+  if (version >= 7 && !isRecord(value.layerTextStyles)) {
+    throw new Error("Il progetto contiene stili dei livelli non validi.");
+  } else if (version >= 7 && isRecord(value.layerTextStyles)) {
+    for (const [layerId, styleValue] of Object.entries(value.layerTextStyles)) {
+      if (!availableLayerStyleIds.has(layerId) || !isRecord(styleValue) || Object.keys(styleValue).length === 0) {
+        throw new Error("Il progetto contiene stili dei livelli non validi.");
+      }
+
+      const style: LayerTextStyles[LayerStyleId] = {};
+      for (const [property, propertyValue] of Object.entries(styleValue)) {
+        if (property === "color" && typeof propertyValue === "string" && layerTextColorValues.has(propertyValue as LayerTextColor)) {
+          style.color = propertyValue as LayerTextColor;
+        } else if (property === "size" && typeof propertyValue === "string" && layerTextSizeValues.has(propertyValue as LayerTextSize)) {
+          style.size = propertyValue as LayerTextSize;
+        } else {
+          throw new Error("Il progetto contiene stili dei livelli non validi.");
+        }
+      }
+      parsedLayerTextStyles[layerId as LayerStyleId] = style;
+    }
+  }
+
   const sectionContent: ProjectContent["sections"] = {};
   for (const [sectionId, sectionValue] of Object.entries(content.sections)) {
     if (!sectionIds.has(sectionId) || !isRecord(sectionValue)) {
@@ -214,6 +244,7 @@ function validateVisualState(value: unknown, version: number): VisualEditorState
     sectionAlignments: parsedSectionAlignments,
     sectionSpacings: parsedSectionSpacings,
     sectionFieldOrders: parsedSectionFieldOrders,
+    layerTextStyles: parsedLayerTextStyles,
     content: { brand: content.brand, sections: sectionContent },
     theme: theme as Theme,
     layout,

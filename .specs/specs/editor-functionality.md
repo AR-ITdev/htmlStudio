@@ -89,11 +89,11 @@ La CI verifica i canali installati di Chrome ed Edge e le build Playwright di Fi
 
 Nessuna decisione aperta per il perimetro attualmente implementato.
 
-## Evoluzione approvata, non ancora implementata
+## Evoluzione approvata, in corso o pianificata
 
-Le seguenti funzioni sono approvate per fasi successive e non fanno ancora parte del comportamento disponibile:
+Le seguenti funzioni sono approvate per fasi successive:
 
-- livelli responsive con modifica singola e multi-selezione; le modifiche bulk riguardano solo proprietà visuali condivisibili e non sostituiscono i contenuti unici;
+- livelli responsive con modifica singola e multi-selezione; la fase #16 è in corso e applica il bulk alle sole proprietà visuali condivise, senza sostituire i contenuti unici;
 - controlli contestuali per link, immagini, sfondi e spaziatura;
 - salvataggio e apertura espliciti del progetto editor in formato `.hstudio`;
 - libreria di immagini e risorse locali;
