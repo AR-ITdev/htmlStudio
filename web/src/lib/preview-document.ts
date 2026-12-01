@@ -17,7 +17,7 @@ type PreviewInput = {
 };
 
 const previewCsp =
-  "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'none'; font-src 'none'; connect-src 'none'; media-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'";
+  "default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src 'none'; font-src 'none'; connect-src 'none'; media-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'";
 
 const themeColors: Record<Theme, { ink: string; accent: string; paper: string }> = {
   navy: { ink: "#24465b", accent: "#f2c94c", paper: "#fbfaf6" },
@@ -126,13 +126,20 @@ export function injectIntoDocumentSection(html: string, tag: "head" | "body", ma
   return html.replace(new RegExp(`<${tag}\\b[^>]*>`, "i"), `$&${markup}`);
 }
 
-function addPreviewPolicy(html: string, css: string, js: string) {
-  const document = ensureDocument(html);
+function disablePreviewNavigation(html: string) {
+  return html
+    .replace(/<meta\b[^>]*>/gi, (tag) =>
+      getTagAttribute(tag, "http-equiv").trim().toLocaleLowerCase("en") === "refresh" ? "" : tag,
+    )
+    .replace(/<(?:a|area)\b[^>]*>/gi, (tag) =>
+      tag.replace(/\s+(?:href|xlink:href|target|ping)\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, ""),
+    );
+}
+
+function addPreviewPolicy(html: string, css: string) {
+  const document = disablePreviewNavigation(ensureDocument(html));
   const headContent = `<meta http-equiv="Content-Security-Policy" content="${previewCsp}"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style>`;
-  const withHead = document.replace(/<head\b[^>]*>/i, (head) => `${head}${headContent}`);
-  return js.trim()
-    ? withHead.replace(/<\/body>/i, `<script>${js}</script></body>`)
-    : withHead;
+  return document.replace(/<head\b[^>]*>/i, (head) => `${head}${headContent}`);
 }
 
 export function createEditableCode(input: PreviewInput): EditableCode {
@@ -167,11 +174,11 @@ export function createCodePreviewDocument(code: EditableCode) {
 
   document = document.replace(/<link\b[^>]*>/gi, (tag) => {
     if (!getTagAttribute(tag, "rel").toLocaleLowerCase("en").split(/\s+/).includes("stylesheet")) {
-      return tag;
+      return "";
     }
 
     const asset = findAssetForReference(getTagAttribute(tag, "href"), code.css);
-    if (!asset) return tag;
+    if (!asset) return "";
     usedStyles.add(asset.name.toLocaleLowerCase("en"));
     const media = getTagAttribute(tag, "media");
     return `<style${media ? ` media="${escapeHtml(media)}"` : ""}>${asset.content.replace(/<\/style/gi, "<\\/style")}</style>`;
@@ -201,5 +208,6 @@ export function createCodePreviewDocument(code: EditableCode) {
 
   document = injectIntoDocumentSection(document, "head", remainingStyles);
   document = injectIntoDocumentSection(document, "body", remainingScripts);
-  return addPreviewPolicy(document, "", "");
+  document = document.replace(/<script\b[^>]*>[\s\S]*?(?:<\/script\s*>|$)/gi, "");
+  return addPreviewPolicy(document, "");
 }

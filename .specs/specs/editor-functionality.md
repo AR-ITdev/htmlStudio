@@ -46,8 +46,8 @@ La modalità avanzata consente di lavorare direttamente con HTML, CSS e JavaScri
 
 - L'anteprima riflette le modifiche visuali e permette di selezionare desktop, tablet o telefono.
 - La modalità codice avanzata aggiorna l'anteprima e l'esportazione; il passaggio al visual editor non deve causare perdita silenziosa di modifiche non convertibili.
-- JavaScript importato può essere eseguito solo nel contesto isolato dell'anteprima; non deve accedere all'interfaccia o ai dati dell'editor.
-- L'anteprima blocca le richieste di rete originate dal progetto.
+- JavaScript importato non viene eseguito nell'anteprima; il codice esportato conserva il comportamento originale.
+- L'anteprima blocca le richieste di rete originate dal progetto e disattiva i trigger di navigazione HTML.
 - Errori di parsing, file mancanti o risorse non supportate devono essere comunicati chiaramente; non devono produrre una simulazione presentata come risultato completo.
 - Le restrizioni dell'anteprima non modificano il funzionamento dei file esportati, che restano normali file statici destinati all'uso scelto dall'utente.
 
@@ -64,7 +64,7 @@ La modalità avanzata consente di lavorare direttamente con HTML, CSS e JavaScri
 - L'utente può scegliere una struttura suggerita o vuota e aggiungere, rimuovere e riordinare sezioni prima di inserire contenuti.
 - I contenuti inseriti aggiornano l'anteprima nei formati desktop, tablet e telefono.
 - L'utente può importare un HTML con i CSS/JS associati selezionati localmente e riprendere la modifica senza inviare i file a servizi esterni.
-- I file importati non attendibili non possono accedere all'interfaccia dell'editor né effettuare richieste di rete dall'anteprima.
+- I file importati non attendibili non possono accedere all'interfaccia dell'editor né effettuare richieste di rete dall'anteprima; gli script non vengono eseguiti e i link non navigano.
 - File associati mancanti, riferimenti a risorse non supportate ed errori di importazione sono segnalati chiaramente.
 - L'utente può scaricare i file statici separati e il progetto ZIP.
 - Chiudere o ricaricare l'app senza aver scaricato i file non viene presentato come salvataggio riuscito; l'utente è avvisato del lavoro non esportato.

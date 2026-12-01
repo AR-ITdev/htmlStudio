@@ -919,14 +919,14 @@ export function StudioApp() {
               <iframe
                 className="preview-frame"
                 title="Anteprima isolata della landing page"
-                sandbox={codeMode ? "allow-scripts" : undefined}
+                sandbox=""
                 srcDoc={previewDocument}
                 style={{ width: previewWidth }}
               />
             </div>
             <div className="preview-caption">
               <span className="live-indicator" aria-hidden="true" />
-              <span>Le modifiche si riflettono qui in tempo reale</span>
+              <span>{codeMode ? "Gli script del progetto non vengono eseguiti nell'anteprima" : "Le modifiche si riflettono qui in tempo reale"}</span>
               <span className="preview-zoom">Vista <b>{devices.find((item) => item.id === device)?.caption}</b></span>
             </div>
           </section>
