@@ -10,6 +10,7 @@ import {
   type ProjectContent,
   type SectionContent,
   type SectionId,
+  type SectionTextAlignment,
   type Theme,
   type VisualEditorState,
 } from "@/lib/studio-data";
@@ -21,8 +22,8 @@ import {
 import { getHideableLayerIds } from "@/lib/layer-model";
 
 const formatName = "hstudio";
-const formatVersion = 2;
-const supportedFormatVersions = new Set([1, formatVersion]);
+const formatVersion = 3;
+const supportedFormatVersions = new Set([1, 2, formatVersion]);
 const manifestPath = "manifest.json";
 const maxAssetBytes = 20 * 1024 * 1024;
 const maxProjectBytes = 100 * 1024 * 1024;
@@ -32,6 +33,7 @@ const contentKeys: ContentKey[] = ["title", "body", "button"];
 const activityIds = new Set(activities.map((activity) => activity.id));
 const sectionIds = new Set(Object.keys(sectionDefinitions));
 const themeIds = new Set<Theme>(["navy", "olive", "plum"]);
+const sectionAlignments = new Set<SectionTextAlignment>(["left", "center", "right"]);
 const visualModes = new Set(["suggested", "blank"]);
 const codeModes = new Set<EditorMode>(["visual", "code"]);
 
@@ -97,6 +99,20 @@ function validateVisualState(value: unknown, version: number): VisualEditorState
     throw new Error("Il progetto contiene livelli nascosti non validi.");
   }
 
+  const parsedSectionAlignments = version < 3 ? {} : value.sectionAlignments;
+  const activeSections = new Set(sections as SectionId[]);
+  if (
+    !isRecord(parsedSectionAlignments) ||
+    Object.entries(parsedSectionAlignments).some(
+      ([sectionId, alignment]) =>
+        !activeSections.has(sectionId as SectionId) ||
+        typeof alignment !== "string" ||
+        !sectionAlignments.has(alignment as SectionTextAlignment),
+    )
+  ) {
+    throw new Error("Il progetto contiene allineamenti di sezione non validi.");
+  }
+
   const sectionContent: ProjectContent["sections"] = {};
   for (const [sectionId, sectionValue] of Object.entries(content.sections)) {
     if (!sectionIds.has(sectionId) || !isRecord(sectionValue)) {
@@ -118,6 +134,7 @@ function validateVisualState(value: unknown, version: number): VisualEditorState
     startMode: startMode as VisualEditorState["startMode"],
     sections: sections as SectionId[],
     hiddenLayerIds: hiddenLayerIds as string[],
+    sectionAlignments: parsedSectionAlignments as Partial<Record<SectionId, SectionTextAlignment>>,
     content: { brand: content.brand, sections: sectionContent },
     theme: theme as Theme,
     layout,

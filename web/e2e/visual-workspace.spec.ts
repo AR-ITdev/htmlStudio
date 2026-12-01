@@ -92,6 +92,62 @@ test("selects individual visual layers from the panel and canvas", async ({ page
   await expect(bodyLayer).toHaveAttribute("aria-pressed", "true");
 });
 
+test("selects multiple sections, reports mixed alignment, and persists bulk changes", async ({ page }) => {
+  await page.goto("/studio");
+  await page.getByRole("button", { name: "Livelli" }).click();
+
+  const layers = page.getByRole("complementary", { name: "Livelli" });
+  const aboutLayer = layers.getByRole("button", { name: "Presentazione dell'attività", exact: true });
+  await aboutLayer.click();
+  await page.getByRole("button", { name: "Aspetto" }).click();
+
+  const alignmentGroup = page.getByRole("group", { name: "Allineamento delle sezioni" });
+  await alignmentGroup.getByRole("button", { name: "Centro" }).click();
+  await expect(page.locator('[data-section-id="about"]')).toHaveCSS("text-align", "center");
+
+  await page.getByRole("button", { name: "Livelli" }).click();
+  const currentLayers = page.getByRole("complementary", { name: "Livelli" });
+  await currentLayers.getByRole("button", { name: "Servizi o prodotti", exact: true })
+    .click({ modifiers: ["ControlOrMeta"] });
+  await expect(aboutLayer).toHaveAttribute("aria-pressed", "true");
+  await expect(currentLayers.getByRole("button", { name: "Servizi o prodotti", exact: true }))
+    .toHaveAttribute("aria-pressed", "true");
+
+  await page.getByRole("button", { name: "Aspetto" }).click();
+  await expect(page.getByText(
+    "Valori misti nelle sezioni selezionate. Scegli un allineamento per uniformarle.",
+  )).toBeVisible();
+  await page.getByRole("group", { name: "Allineamento delle sezioni" })
+    .getByRole("button", { name: "Centro" })
+    .click();
+  await expect(page.locator('[data-section-id="services"]')).toHaveCSS("text-align", "center");
+
+  await page.getByRole("button", { name: "Annulla" }).click();
+  await expect(page.getByText(
+    "Valori misti nelle sezioni selezionate. Scegli un allineamento per uniformarle.",
+  )).toBeVisible();
+  await page.getByRole("button", { name: "Ripristina" }).click();
+  await expect(page.locator('[data-section-id="about"]')).toHaveCSS("text-align", "center");
+  await expect(page.locator('[data-section-id="services"]')).toHaveCSS("text-align", "center");
+
+  await page.getByRole("button", { name: "Esporta progetto" }).click();
+  const projectPromise = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Salva progetto modificabile (.hstudio)" }).click();
+  const project = await projectPromise;
+  const projectPath = await project.path();
+  if (!projectPath) throw new Error("Il file progetto scaricato non è disponibile per il test.");
+  await page.getByLabel("Seleziona un progetto .hstudio").setInputFiles({
+    name: project.suggestedFilename(),
+    mimeType: "application/zip",
+    buffer: await readFile(projectPath),
+  });
+
+  await expect(page.locator('[data-section-id="about"]')).toHaveCSS("text-align", "center");
+  await expect(page.locator('[data-section-id="services"]')).toHaveCSS("text-align", "center");
+  await page.getByRole("button", { name: "Apri modalità codice" }).click();
+  await expect(page.getByLabel("HTML · index.html")).toHaveValue(/text-align:center/);
+});
+
 test("hides and restores a layer across preview, generated HTML, and .hstudio", async ({ page }) => {
   await page.goto("/studio");
 
@@ -200,6 +256,51 @@ test("opens version 1 .hstudio projects with all layers visible", async ({ page 
   await expect(page.getByRole("complementary", { name: "Livelli" })
     .getByRole("button", { name: "Nascondi Titolo della sezione · Apertura · titolo e pulsante" }))
     .toBeVisible();
+});
+
+test("opens version 2 .hstudio projects with hidden layers and default alignment", async ({ page }) => {
+  await page.goto("/studio");
+  const legacyManifest = {
+    format: "hstudio",
+    version: 2,
+    mode: "visual",
+    visual: {
+      activity: "",
+      startMode: "suggested",
+      sections: ["hero"],
+      hiddenLayerIds: ["section:hero"],
+      content: { brand: "", sections: {} },
+      theme: "navy",
+      layout: "spacious",
+    },
+    code: {
+      html: { name: "index.html", path: "files/html/main.html" },
+      css: [],
+      js: [],
+    },
+  };
+  const archive = zipSync({
+    "manifest.json": strToU8(JSON.stringify(legacyManifest)),
+    "files/html/main.html": strToU8("<!doctype html><html><body></body></html>"),
+  });
+  await page.getByLabel("Seleziona un progetto .hstudio").setInputFiles({
+    name: "legacy-v2.hstudio",
+    mimeType: "application/zip",
+    buffer: Buffer.from(archive),
+  });
+
+  await expect(page.getByRole("status").filter({ hasText: 'Progetto "legacy-v2.hstudio" aperto.' })).toBeVisible();
+  await expect(page.locator('[data-section-id="hero"]')).toHaveCount(0);
+  await page.getByRole("button", { name: "Livelli" }).click();
+  await expect(page.getByRole("complementary", { name: "Livelli" })
+    .getByRole("button", { name: "Mostra Apertura · titolo e pulsante" }))
+    .toBeVisible();
+  await page.getByRole("button", { name: "Aspetto" }).click();
+  await page.getByRole("button", { name: "Livelli" }).click();
+  await page.getByRole("complementary", { name: "Livelli" })
+    .getByRole("button", { name: "Mostra Apertura · titolo e pulsante" })
+    .click();
+  await expect(page.locator('[data-section-id="hero"]')).not.toHaveAttribute("style");
 });
 
 test("reorders page sections by dragging in the canvas", async ({ page }) => {

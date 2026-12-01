@@ -5,6 +5,7 @@ import {
   type ProjectAsset,
   type ProjectContent,
   type SectionId,
+  type SectionTextAlignment,
   type Theme,
 } from "@/lib/studio-data";
 
@@ -13,6 +14,7 @@ type PreviewInput = {
   content: ProjectContent;
   hiddenLayerIds: string[];
   layout: Layout;
+  sectionAlignments: Partial<Record<SectionId, SectionTextAlignment>>;
   sections: SectionId[];
   theme: Theme;
 };
@@ -24,6 +26,11 @@ const themeColors: Record<Theme, { ink: string; accent: string; paper: string }>
   navy: { ink: "#24465b", accent: "#f2c94c", paper: "#fbfaf6" },
   olive: { ink: "#48533e", accent: "#c2aa68", paper: "#f4f0e2" },
   plum: { ink: "#55404e", accent: "#c7a2a3", paper: "#f6f0ed" },
+};
+const sectionFlexAlignments: Record<SectionTextAlignment, string> = {
+  left: "flex-start",
+  center: "center",
+  right: "flex-end",
 };
 
 function escapeHtml(value: string) {
@@ -65,7 +72,15 @@ export function findAssetForReference(reference: string, assets: ProjectAsset[])
   return assets.find((asset) => asset.name.toLocaleLowerCase("en") === name.toLocaleLowerCase("en"));
 }
 
-function createPageMarkup({ activity, content, hiddenLayerIds, layout, sections, theme }: PreviewInput) {
+function createPageMarkup({
+  activity,
+  content,
+  hiddenLayerIds,
+  layout,
+  sectionAlignments,
+  sections,
+  theme,
+}: PreviewInput) {
   const colors = themeColors[theme];
   const brand = content.brand.trim() || "Il nome della tua attività";
   const hidden = new Set(hiddenLayerIds);
@@ -94,8 +109,12 @@ function createPageMarkup({ activity, content, hiddenLayerIds, layout, sections,
         definition.fields.some((field) => field === "button") && !hidden.has(`element:${sectionId}:button`)
           ? `<button type="button">${escapeHtml(button)}</button>`
           : "";
+      const alignment = sectionAlignments[sectionId];
+      const sectionStyle = alignment
+        ? ` style="text-align:${alignment}${isHero ? `;align-items:${sectionFlexAlignments[alignment]}` : ""}"`
+        : "";
 
-      return `<section class="${className}"><span class="preview-section-kicker">${escapeHtml(kicker)}</span>${titleMarkup}${bodyMarkup}${buttonMarkup}</section>`;
+      return `<section class="${className}"${sectionStyle}><span class="preview-section-kicker">${escapeHtml(kicker)}</span>${titleMarkup}${bodyMarkup}${buttonMarkup}</section>`;
     })
     .join("");
   const emptyMarkup = sections.length

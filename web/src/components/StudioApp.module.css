@@ -631,6 +631,10 @@
   gap: 6px;
 }
 
+.alignmentOptions {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
 .modeButtons button,
 .themeOptions button,
 .addSectionGrid button,

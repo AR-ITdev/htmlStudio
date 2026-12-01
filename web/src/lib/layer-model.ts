@@ -1,6 +1,7 @@
 import {
   fieldLabels,
   sectionDefinitions,
+  type SectionTextAlignment,
   type SectionId,
 } from "@/lib/studio-data";
 
@@ -48,4 +49,16 @@ export function getHideableLayerIds(sections: SectionId[]) {
 export function pruneHiddenLayerIds(hiddenLayerIds: string[], sections: SectionId[]) {
   const availableIds = new Set(getHideableLayerIds(sections));
   return hiddenLayerIds.filter((id) => availableIds.has(id));
+}
+
+export function pruneSectionAlignments(
+  sectionAlignments: Partial<Record<SectionId, SectionTextAlignment>>,
+  sections: SectionId[],
+) {
+  const retained: Partial<Record<SectionId, SectionTextAlignment>> = {};
+  for (const sectionId of sections) {
+    const alignment = sectionAlignments[sectionId];
+    if (alignment) retained[sectionId] = alignment;
+  }
+  return retained;
 }

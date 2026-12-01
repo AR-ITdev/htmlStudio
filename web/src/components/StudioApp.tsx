@@ -28,6 +28,7 @@ import {
   type Layout,
   type ProjectContent,
   type SectionId,
+  type SectionTextAlignment,
   type Theme,
   type VisualEditorState,
 } from "@/lib/studio-data";
@@ -38,6 +39,7 @@ import {
 import {
   createLayerTree,
   pruneHiddenLayerIds,
+  pruneSectionAlignments,
   type LayerNode,
 } from "@/lib/layer-model";
 import {
@@ -89,6 +91,7 @@ const initialVisualEditorState: VisualEditorState = {
   startMode: "suggested",
   sections: [...suggestedSections],
   hiddenLayerIds: [],
+  sectionAlignments: {},
   content: { brand: "", sections: {} },
   theme: "navy",
   layout: "spacious",
@@ -142,6 +145,20 @@ const layouts: { id: Layout; label: string; description: string }[] = [
   { id: "spacious", label: "Aria", description: "Più spazio tra le sezioni" },
   { id: "compact", label: "Compatta", description: "Contenuti più vicini" },
 ];
+
+const sectionAlignmentOptions: { id: SectionTextAlignment; label: string }[] = [
+  { id: "left", label: "Sinistra" },
+  { id: "center", label: "Centro" },
+  { id: "right", label: "Destra" },
+];
+const sectionFlexAlignments: Record<
+  SectionTextAlignment,
+  "flex-start" | "center" | "flex-end"
+> = {
+  left: "flex-start",
+  center: "center",
+  right: "flex-end",
+};
 
 const devices: { id: Device; label: string; icon: IconName }[] = [
   { id: "desktop", label: "Desktop", icon: "desktop" },
@@ -242,7 +259,7 @@ function IconButton({
 function LayerTreeItem({
   node,
   depth,
-  selectedLayerId,
+  selectedLayerIds,
   hiddenLayerIds,
   inheritedHidden = false,
   onSelect,
@@ -250,10 +267,10 @@ function LayerTreeItem({
 }: {
   node: LayerNode;
   depth: number;
-  selectedLayerId: string;
+  selectedLayerIds: string[];
   hiddenLayerIds: string[];
   inheritedHidden?: boolean;
-  onSelect: (node: LayerNode) => void;
+  onSelect: (node: LayerNode, additive: boolean) => void;
   onToggleVisibility: (node: LayerNode) => void;
 }) {
   const isHidden = inheritedHidden || hiddenLayerIds.includes(node.id);
@@ -264,8 +281,8 @@ function LayerTreeItem({
           className={styles.layerTreeButton}
           type="button"
           data-depth={depth}
-          aria-pressed={selectedLayerId === node.id}
-          onClick={() => onSelect(node)}
+          aria-pressed={selectedLayerIds.includes(node.id)}
+          onClick={(event) => onSelect(node, event.ctrlKey || event.metaKey)}
         >
           {node.label}
         </button>
@@ -291,7 +308,7 @@ function LayerTreeItem({
               key={child.id}
               node={child}
               depth={depth + 1}
-              selectedLayerId={selectedLayerId}
+              selectedLayerIds={selectedLayerIds}
               hiddenLayerIds={hiddenLayerIds}
               inheritedHidden={isHidden}
               onSelect={onSelect}
@@ -415,7 +432,16 @@ function getHstudioFileName(htmlName: string) {
 
 export function StudioApp() {
   const [visualHistory, dispatchVisualHistory] = useReducer(editorHistoryReducer, initialEditorHistoryState);
-  const { activity, startMode, sections, hiddenLayerIds, content, theme, layout } = visualHistory.present;
+  const {
+    activity,
+    startMode,
+    sections,
+    hiddenLayerIds,
+    sectionAlignments,
+    content,
+    theme,
+    layout,
+  } = visualHistory.present;
   const canUndo = visualHistory.past.length > 0;
   const canRedo = visualHistory.future.length > 0;
   const [search, setSearch] = useState("");
@@ -440,7 +466,8 @@ export function StudioApp() {
   const [isSavingProject, setIsSavingProject] = useState(false);
   const [isFileDrag, setIsFileDrag] = useState(false);
   const [draggedSection, setDraggedSection] = useState<SectionId | null>(null);
-  const [selectedLayerId, setSelectedLayerId] = useState("page");
+  const [selectedLayerIds, setSelectedLayerIds] = useState(["page"]);
+  const [layerMessage, setLayerMessage] = useState("");
   const [contextMenu, setContextMenu] = useState<{
     x: number;
     y: number;
@@ -451,6 +478,14 @@ export function StudioApp() {
   const contextMenuRef = useRef<HTMLDivElement>(null);
 
   const selectedActivity = activities.find((item) => item.id === activity);
+  const selectedSectionIds = sections.filter((sectionId) =>
+    selectedLayerIds.includes(`section:${sectionId}`),
+  );
+  const selectedAlignments = new Set(
+    selectedSectionIds.map((sectionId) => sectionAlignments[sectionId] ?? "left"),
+  );
+  const selectedSectionAlignment =
+    selectedAlignments.size === 1 ? [...selectedAlignments][0] : null;
   const layerTree = useMemo(() => createLayerTree(sections), [sections]);
   const filteredActivities = useMemo(() => {
     const query = search.trim().toLocaleLowerCase("it");
@@ -467,11 +502,12 @@ export function StudioApp() {
               content,
               hiddenLayerIds,
               layout,
+              sectionAlignments,
               sections,
               theme,
             }),
       ),
-    [codeMode, content, draftCode, hiddenLayerIds, layout, sections, selectedActivity?.label, theme],
+    [codeMode, content, draftCode, hiddenLayerIds, layout, sectionAlignments, sections, selectedActivity?.label, theme],
   );
   const previewWidth =
     device === "desktop" ? "min(100%, 980px)" : device === "tablet" ? "min(100%, 720px)" : "min(100%, 390px)";
@@ -587,6 +623,7 @@ export function StudioApp() {
       content,
       hiddenLayerIds,
       layout,
+      sectionAlignments,
       sections,
       theme,
     });
@@ -596,14 +633,49 @@ export function StudioApp() {
     setActivePanel((current) => (current === panel ? null : panel));
   }
 
-  function selectLayer(node: LayerNode) {
-    setSelectedLayerId(node.id);
+  function selectLayer(node: LayerNode, additive = false) {
+    if (additive) {
+      if (node.kind !== "section") {
+        setLayerMessage("La selezione multipla è disponibile solo tra sezioni.");
+        return;
+      }
+      if (selectedLayerIds.length === 1 && selectedLayerIds[0] === "page") {
+        setSelectedLayerIds([node.id]);
+      } else if (selectedLayerIds.every((id) => id.startsWith("section:"))) {
+        setSelectedLayerIds((current) =>
+          current.includes(node.id)
+            ? current.length > 1 ? current.filter((id) => id !== node.id) : current
+            : [...current, node.id],
+        );
+      } else {
+        setLayerMessage("Per selezionare più sezioni, usa Ctrl/Cmd e scegli solo sezioni.");
+        return;
+      }
+    } else {
+      setSelectedLayerIds([node.id]);
+    }
+    setLayerMessage("");
     if (codeMode) return;
 
     const target = Array.from(document.querySelectorAll<HTMLElement>("[data-layer-id]"))
       .find((element) => element.dataset.layerId === node.id);
     target?.scrollIntoView({ block: "center" });
     if (target?.isContentEditable) target.focus();
+  }
+
+  function selectLayerId(id: string) {
+    setSelectedLayerIds([id]);
+    setLayerMessage("");
+  }
+
+  function updateSelectedSectionAlignment(alignment: SectionTextAlignment) {
+    if (selectedSectionIds.every((sectionId) => sectionAlignments[sectionId] === alignment)) return;
+    const nextAlignments = { ...sectionAlignments };
+    for (const sectionId of selectedSectionIds) nextAlignments[sectionId] = alignment;
+    commitVisualChange({
+      ...visualHistory.present,
+      sectionAlignments: nextAlignments,
+    });
   }
 
   function toggleLayerVisibility(node: LayerNode) {
@@ -630,7 +702,9 @@ export function StudioApp() {
       startMode: mode,
       sections: nextSections,
       hiddenLayerIds: pruneHiddenLayerIds(hiddenLayerIds, nextSections),
+      sectionAlignments: pruneSectionAlignments(sectionAlignments, nextSections),
     });
+    setSelectedLayerIds(["page"]);
     setStructureMessage(
       mode === "suggested"
         ? "Struttura suggerita pronta da personalizzare."
@@ -677,13 +751,18 @@ export function StudioApp() {
 
   function removeSection(sectionId: SectionId) {
     if (!sections.includes(sectionId)) return;
+    const nextSections = sections.filter((item) => item !== sectionId);
     commitVisualChange({
       ...visualHistory.present,
-      sections: sections.filter((item) => item !== sectionId),
-      hiddenLayerIds: pruneHiddenLayerIds(
-        hiddenLayerIds,
-        sections.filter((item) => item !== sectionId),
-      ),
+      sections: nextSections,
+      hiddenLayerIds: pruneHiddenLayerIds(hiddenLayerIds, nextSections),
+      sectionAlignments: pruneSectionAlignments(sectionAlignments, nextSections),
+    });
+    setSelectedLayerIds((current) => {
+      const remaining = current.filter(
+        (id) => id !== `section:${sectionId}` && !id.startsWith(`element:${sectionId}:`),
+      );
+      return remaining.length ? remaining : ["page"];
     });
     setStructureMessage(`${sectionDefinitions[sectionId].label} rimossa dalla struttura.`);
     setContextMenu(null);
@@ -773,6 +852,8 @@ export function StudioApp() {
       setCodeDirty(true);
       setPendingCodeExit(false);
       setActivePanel("code");
+      setSelectedLayerIds(["page"]);
+      setLayerMessage("");
       setImportWarnings(imported.warnings);
       setHasUnsavedChanges(true);
       setFileMessage(
@@ -812,6 +893,8 @@ export function StudioApp() {
       setCodeDirty(false);
       setPendingCodeExit(false);
       setActivePanel(project.mode === "code" ? "code" : null);
+      setSelectedLayerIds(["page"]);
+      setLayerMessage("");
       setHasUnsavedChanges(false);
       setFileMessage(`Progetto "${file.name}" aperto.`);
     } catch (error) {
@@ -990,8 +1073,8 @@ export function StudioApp() {
               label="Nome dell'attività"
               className={styles.previewBrand}
               layerId="element:brand"
-              selected={selectedLayerId === "element:brand"}
-              onSelect={() => setSelectedLayerId("element:brand")}
+              selected={selectedLayerIds.includes("element:brand")}
+              onSelect={() => selectLayerId("element:brand")}
               onCommit={updateBrand}
             />
           )}
@@ -1001,9 +1084,9 @@ export function StudioApp() {
           className={styles.previewContent}
           data-layer-id="page"
           data-layer-kind="page"
-          data-selected-layer={selectedLayerId === "page" ? "true" : undefined}
+          data-selected-layer={selectedLayerIds.includes("page") ? "true" : undefined}
           onClick={(event) => {
-            if (event.target === event.currentTarget) setSelectedLayerId("page");
+            if (event.target === event.currentTarget) selectLayerId("page");
           }}
         >
           {sections.length === 0 && (
@@ -1019,6 +1102,7 @@ export function StudioApp() {
             const titlePlaceholder = isHero ? "Il titolo della tua landing page" : "Titolo della sezione";
             const bodyPlaceholder = "Aggiungi qui le informazioni che vuoi condividere.";
             const hints = activity ? activityHints[activity]?.[sectionId] : undefined;
+            const alignment = sectionAlignments[sectionId];
 
             return (
               <section
@@ -1026,12 +1110,16 @@ export function StudioApp() {
                 data-section-id={sectionId}
                 data-layer-id={`section:${sectionId}`}
                 data-layer-kind="section"
-                data-selected-layer={selectedLayerId === `section:${sectionId}` ? "true" : undefined}
+                data-selected-layer={selectedLayerIds.includes(`section:${sectionId}`) ? "true" : undefined}
+                style={alignment ? {
+                  textAlign: alignment,
+                  alignItems: isHero ? sectionFlexAlignments[alignment] : undefined,
+                } : undefined}
                 key={sectionId}
                 onClick={(event) => {
                   const target = event.target instanceof Element ? event.target : null;
                   if (!target?.closest('[data-layer-kind="element"]')) {
-                    setSelectedLayerId(`section:${sectionId}`);
+                    selectLayerId(`section:${sectionId}`);
                   }
                 }}
                 onDragOver={(event) => {
@@ -1064,8 +1152,8 @@ export function StudioApp() {
                       label={`Titolo · ${definition.label}`}
                       className={styles.previewTitle}
                       layerId={`element:${sectionId}:title`}
-                      selected={selectedLayerId === `element:${sectionId}:title`}
-                      onSelect={() => setSelectedLayerId(`element:${sectionId}:title`)}
+                      selected={selectedLayerIds.includes(`element:${sectionId}:title`)}
+                      onSelect={() => selectLayerId(`element:${sectionId}:title`)}
                       onCommit={(value) => updateSectionContent(sectionId, "title", value)}
                     />
                   </h2>
@@ -1079,8 +1167,8 @@ export function StudioApp() {
                       className={styles.previewBody}
                       multiline
                       layerId={`element:${sectionId}:body`}
-                      selected={selectedLayerId === `element:${sectionId}:body`}
-                      onSelect={() => setSelectedLayerId(`element:${sectionId}:body`)}
+                      selected={selectedLayerIds.includes(`element:${sectionId}:body`)}
+                      onSelect={() => selectLayerId(`element:${sectionId}:body`)}
                       onCommit={(value) => updateSectionContent(sectionId, "body", value)}
                     />
                   </p>
@@ -1092,8 +1180,8 @@ export function StudioApp() {
                     label={`Pulsante · ${definition.label}`}
                     className={styles.previewButton}
                     layerId={`element:${sectionId}:button`}
-                    selected={selectedLayerId === `element:${sectionId}:button`}
-                    onSelect={() => setSelectedLayerId(`element:${sectionId}:button`)}
+                    selected={selectedLayerIds.includes(`element:${sectionId}:button`)}
+                    onSelect={() => selectLayerId(`element:${sectionId}:button`)}
                     onCommit={(value) => updateSectionContent(sectionId, "button", value)}
                   />
                 )}
@@ -1110,8 +1198,8 @@ export function StudioApp() {
               label="Nome dell'attività nel piè di pagina"
               className={styles.previewBrand}
               layerId="element:brand"
-              selected={selectedLayerId === "element:brand"}
-              onSelect={() => setSelectedLayerId("element:brand")}
+              selected={selectedLayerIds.includes("element:brand")}
+              onSelect={() => selectLayerId("element:brand")}
               onCommit={updateBrand}
             />
           )}
@@ -1320,17 +1408,18 @@ export function StudioApp() {
             {activePanel === "layers" && (
               <section aria-labelledby="layers-panel-title">
                 <h3 id="layers-panel-title">Livelli della pagina</h3>
-                <p className={styles.panelHint}>Seleziona un livello per raggiungerlo nel canvas. Usa l&apos;icona dell&apos;occhio per nascondere o mostrare contenuti.</p>
+                <p className={styles.panelHint}>Seleziona un livello per raggiungerlo nel canvas. Usa Ctrl/Cmd+clic per selezionare più sezioni e l&apos;icona dell&apos;occhio per mostrare o nascondere contenuti.</p>
                 <ol className={styles.layerTree} aria-label="Gerarchia dei livelli">
                   <LayerTreeItem
                     node={layerTree}
                     depth={0}
-                    selectedLayerId={selectedLayerId}
+                    selectedLayerIds={selectedLayerIds}
                     hiddenLayerIds={hiddenLayerIds}
                     onSelect={selectLayer}
                     onToggleVisibility={toggleLayerVisibility}
                   />
                 </ol>
+                {layerMessage && <p className={styles.panelHint} role="status">{layerMessage}</p>}
               </section>
             )}
 
@@ -1438,6 +1527,28 @@ export function StudioApp() {
                     </button>
                   ))}
                 </div>
+                {selectedSectionIds.length > 0 && (
+                  <>
+                    <h4>Allineamento delle sezioni selezionate</h4>
+                    <div className={`${styles.modeButtons} ${styles.alignmentOptions}`} role="group" aria-label="Allineamento delle sezioni">
+                      {sectionAlignmentOptions.map((item) => (
+                        <button
+                          key={item.id}
+                          type="button"
+                          aria-pressed={selectedSectionAlignment === item.id}
+                          onClick={() => updateSelectedSectionAlignment(item.id)}
+                        >
+                          {item.label}
+                        </button>
+                      ))}
+                    </div>
+                    {selectedAlignments.size > 1 && (
+                      <p className={styles.panelHint} role="status">
+                        Valori misti nelle sezioni selezionate. Scegli un allineamento per uniformarle.
+                      </p>
+                    )}
+                  </>
+                )}
               </section>
             )}
 
