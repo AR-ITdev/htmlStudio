@@ -58,7 +58,7 @@ Il prototipo iniziale è separato dalla web app definitiva ed è realizzato con 
 
 ## Stato
 
-Approvato dall'utente il 2026-12-01; implementazione pianificata nelle issue #9–#14.
+Approvato dall'utente il 2026-12-01; formato e limiti definiti nell'issue #10.
 
 ## Contesto
 
@@ -67,10 +67,10 @@ Il workspace visuale permette di esportare il sito come HTML/CSS/JavaScript e ZI
 ## Decisioni approvate
 
 1. Il progetto modificabile viene salvato e riaperto esplicitamente tramite un archivio locale `.hstudio`, distinto dallo ZIP del sito esportato.
-2. L'archivio contiene un manifest JSON e le risorse locali del progetto; il manifest è versionato. Schema e regole di compatibilità saranno definiti nella issue #10.
+2. L'archivio contiene un manifest JSON versionato e le risorse locali del progetto; struttura e regole di compatibilità sono definite nella specifica `.hstudio`.
 3. Apertura, modifica e salvataggio restano nel browser. Non sono introdotti cloud, backend o autosalvataggio nel browser.
 4. Le immagini supportate sono PNG, JPEG, WebP e GIF. SVG è ammesso solo dopo sanitizzazione.
-5. I limiti approvati sono 20 MB per risorsa e 100 MB per progetto. Il calcolo delle dimensioni compresse/decompresse deve essere specificato prima dell'implementazione.
+5. I limiti sono 20 MiB per file sia compresso sia estratto, 100 MiB per archivio e totale estratto, 1 MiB per il manifest e 10.000 voci per archivio.
 6. La preview continua a non caricare risorse esterne e a trattare gli input importati come non attendibili.
 
 ## Alternative considerate
@@ -82,7 +82,7 @@ Il workspace visuale permette di esportare il sito come HTML/CSS/JavaScript e ZI
 
 ## Conseguenze
 
-- La issue #10 deve definire manifest, versione, percorsi interni e validazione del pacchetto.
+- La issue #10 definisce manifest, versione, percorsi interni, limiti e validazione del pacchetto.
 - La gestione degli asset deve applicare i limiti di dimensione e includere test per input corrotti, riferimenti esterni e SVG non sicuri.
 - Lo ZIP statico di esportazione e il pacchetto `.hstudio` restano flussi distinti.
 - Le funzioni approvate sono suddivise nella roadmap in `.specs/plans/feature-editor-enhancements-roadmap.md`.

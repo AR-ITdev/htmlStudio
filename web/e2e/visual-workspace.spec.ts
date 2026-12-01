@@ -1,5 +1,7 @@
 import { expect, test } from "@playwright/test";
+import { randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
+import { zipSync } from "fflate";
 
 test("commits inline text edits to the project source", async ({ page }) => {
   await page.goto("/studio");
@@ -205,4 +207,41 @@ test("rejects a corrupt .hstudio file without replacing unsaved work", async ({ 
   await expect(page.getByText("L'archivio .hstudio è danneggiato o non valido.", { exact: true })).toBeVisible();
   await expect(title).toHaveText("Modifica da preservare");
   await expect(page.getByText("Modifiche non salvate")).toBeVisible();
+});
+
+test("rejects a .hstudio entry exceeding the compressed per-file limit", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== "chrome", "La fixture compressa da 20 MiB viene eseguita solo in Chrome.");
+  await page.goto("/studio");
+
+  const archive = zipSync({
+    "manifest.json": new TextEncoder().encode("{}"),
+    "files/data.bin": randomBytes(20 * 1024 * 1024),
+  });
+  await page.getByLabel("Seleziona un progetto .hstudio").setInputFiles({
+    name: "file-compresso.hstudio",
+    mimeType: "application/zip",
+    buffer: Buffer.from(archive),
+  });
+
+  await expect(page.getByText('Il file "files/data.bin" supera il limite di 20 MB compressi.', { exact: true })).toBeVisible();
+});
+
+test("rejects a .hstudio archive with more than 10,000 entries", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== "chrome", "La fixture con 10.001 voci viene eseguita solo in Chrome.");
+  await page.goto("/studio");
+
+  const files: Record<string, Uint8Array> = {
+    "manifest.json": new TextEncoder().encode("{}"),
+  };
+  for (let index = 0; index < 10_000; index += 1) {
+    files[`files/data/${index}.txt`] = new Uint8Array();
+  }
+  const archive = zipSync(files, { level: 0 });
+  await page.getByLabel("Seleziona un progetto .hstudio").setInputFiles({
+    name: "troppe-voci.hstudio",
+    mimeType: "application/zip",
+    buffer: Buffer.from(archive),
+  });
+
+  await expect(page.getByText("L'archivio contiene troppi file.", { exact: true })).toBeVisible();
 });
