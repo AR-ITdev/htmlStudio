@@ -12,6 +12,7 @@ import {
   type ClipboardEvent,
   type DragEvent,
   type FocusEvent,
+  type FormEvent,
   type KeyboardEvent,
   type MouseEvent,
 } from "react";
@@ -19,12 +20,16 @@ import {
   activities,
   activityHints,
   fieldHints,
+  isSafeLinkTarget,
   sectionDefinitions,
   suggestedSections,
+  type ButtonLinkTargets,
   type ContentKey,
   type Device,
   type EditableCode,
   type SectionAlignmentOverrides,
+  type SectionBackground,
+  type SectionSpacing,
   type StartMode,
   type Layout,
   type ProjectContent,
@@ -39,8 +44,10 @@ import {
 } from "@/lib/preview-document";
 import {
   createLayerTree,
+  pruneButtonLinks,
   pruneHiddenLayerIds,
   pruneSectionAlignments,
+  pruneSectionStyles,
   type LayerNode,
 } from "@/lib/layer-model";
 import {
@@ -93,6 +100,8 @@ const initialVisualEditorState: VisualEditorState = {
   sections: [...suggestedSections],
   hiddenLayerIds: [],
   sectionAlignments: {},
+  sectionStyles: {},
+  buttonLinks: {},
   content: { brand: "", sections: {} },
   theme: "navy",
   layout: "spacious",
@@ -140,6 +149,24 @@ const themes: { id: Theme; label: string; colors: string[]; accessibleLabel: str
   { id: "navy", label: "Blu e oro", colors: ["#24465b", "#f2c94c", "#fbfaf6"], accessibleLabel: "Seleziona palette blu e oro" },
   { id: "olive", label: "Oliva", colors: ["#48533e", "#c2aa68", "#f4f0e2"], accessibleLabel: "Seleziona palette oliva" },
   { id: "plum", label: "Prugna", colors: ["#55404e", "#c7a2a3", "#f6f0ed"], accessibleLabel: "Seleziona palette prugna" },
+];
+const sectionBackgroundOptions: {
+  id: SectionBackground | "default";
+  label: string;
+}[] = [
+  { id: "default", label: "Predefinito" },
+  { id: "paper", label: "Chiaro" },
+  { id: "white", label: "Bianco" },
+  { id: "accent", label: "Colore in evidenza" },
+  { id: "ink", label: "Colore principale" },
+];
+const sectionSpacingOptions: {
+  id: SectionSpacing | "default";
+  label: string;
+}[] = [
+  { id: "default", label: "Predefinita" },
+  { id: "compact", label: "Compatta" },
+  { id: "spacious", label: "Ampia" },
 ];
 
 const layouts: { id: Layout; label: string; description: string }[] = [
@@ -418,6 +445,53 @@ function InlineText({
   );
 }
 
+function ButtonLinkEditor({
+  target,
+  onSave,
+}: {
+  target: string;
+  onSave: (target: string) => void;
+}) {
+  const [draft, setDraft] = useState(target);
+  const [error, setError] = useState("");
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const value = draft.trim();
+    if (value && !isSafeLinkTarget(value)) {
+      setError("Usa un link web, email, telefono, un'ancora o un percorso relativo.");
+      return;
+    }
+    onSave(value);
+    setError("");
+  }
+
+  return (
+    <form className={styles.buttonLinkForm} onSubmit={submit}>
+      <h4>Collegamento del pulsante</h4>
+      <label>
+        Destinazione
+        <input
+          className={styles.panelInput}
+          type="text"
+          autoComplete="url"
+          placeholder="https://esempio.it/contatti"
+          value={draft}
+          onChange={(event) => {
+            setDraft(event.target.value);
+            setError("");
+          }}
+        />
+      </label>
+      <p className={styles.panelHint}>
+        Puoi usare un link web, mailto:, tel:, un&apos;ancora o un percorso relativo.
+      </p>
+      {error && <p className={styles.formError} role="alert">{error}</p>}
+      <button className={styles.formSubmit} type="submit">Salva destinazione</button>
+    </form>
+  );
+}
+
 function getSectionValues(content: ProjectContent, sectionId: SectionId) {
   return content.sections[sectionId] ?? {};
 }
@@ -450,6 +524,8 @@ export function StudioApp() {
     sections,
     hiddenLayerIds,
     sectionAlignments,
+    sectionStyles,
+    buttonLinks,
     content,
     theme,
     layout,
@@ -493,6 +569,21 @@ export function StudioApp() {
   const selectedSectionIds = sections.filter((sectionId) =>
     selectedLayerIds.includes(`section:${sectionId}`),
   );
+  const selectedButtonSectionId = sections.find(
+    (sectionId) =>
+      sectionDefinitions[sectionId].fields.some((field) => field === "button") &&
+      selectedLayerIds.includes(`element:${sectionId}:button`),
+  );
+  const selectedSectionBackgrounds = new Set(
+    selectedSectionIds.map((sectionId) => sectionStyles[sectionId]?.background ?? "default"),
+  );
+  const selectedSectionBackground =
+    selectedSectionBackgrounds.size === 1 ? [...selectedSectionBackgrounds][0] : null;
+  const selectedSectionSpacings = new Set(
+    selectedSectionIds.map((sectionId) => sectionStyles[sectionId]?.spacing ?? "default"),
+  );
+  const selectedSectionSpacing =
+    selectedSectionSpacings.size === 1 ? [...selectedSectionSpacings][0] : null;
   const selectedAlignments = new Set(
     selectedSectionIds.map((sectionId) => getSectionAlignment(sectionAlignments, sectionId, device) ?? "left"),
   );
@@ -515,14 +606,16 @@ export function StudioApp() {
           : createEditableCode({
               activity: selectedActivity?.label ?? "",
               content,
+              buttonLinks,
               hiddenLayerIds,
               layout,
               sectionAlignments,
+              sectionStyles,
               sections,
               theme,
             }),
       ),
-    [codeMode, content, draftCode, hiddenLayerIds, layout, sectionAlignments, sections, selectedActivity?.label, theme],
+    [buttonLinks, codeMode, content, draftCode, hiddenLayerIds, layout, sectionAlignments, sectionStyles, sections, selectedActivity?.label, theme],
   );
   const previewWidth =
     device === "desktop" ? "min(100%, 980px)" : device === "tablet" ? "min(100%, 720px)" : "min(100%, 390px)";
@@ -632,13 +725,86 @@ export function StudioApp() {
     });
   }
 
+  function updateSelectedSectionBackground(background: SectionBackground | "default") {
+    if (
+      selectedSectionIds.every(
+        (sectionId) => (sectionStyles[sectionId]?.background ?? "default") === background,
+      )
+    ) {
+      return;
+    }
+
+    const nextStyles = { ...sectionStyles };
+    for (const sectionId of selectedSectionIds) {
+      const current = nextStyles[sectionId];
+      if (background === "default") {
+        if (!current?.background) continue;
+        const updated = { ...current };
+        delete updated.background;
+        if (Object.keys(updated).length) nextStyles[sectionId] = updated;
+        else delete nextStyles[sectionId];
+      } else {
+        nextStyles[sectionId] = { ...current, background };
+      }
+    }
+    commitVisualChange({
+      ...visualHistory.present,
+      sectionStyles: nextStyles,
+    });
+  }
+
+  function updateSelectedSectionSpacing(spacing: SectionSpacing | "default") {
+    if (
+      selectedSectionIds.every(
+        (sectionId) => (sectionStyles[sectionId]?.spacing ?? "default") === spacing,
+      )
+    ) {
+      return;
+    }
+
+    const nextStyles = { ...sectionStyles };
+    for (const sectionId of selectedSectionIds) {
+      const current = nextStyles[sectionId];
+      if (spacing === "default") {
+        if (!current?.spacing) continue;
+        const updated = { ...current };
+        delete updated.spacing;
+        if (Object.keys(updated).length) nextStyles[sectionId] = updated;
+        else delete nextStyles[sectionId];
+      } else {
+        nextStyles[sectionId] = { ...current, spacing };
+      }
+    }
+    commitVisualChange({
+      ...visualHistory.present,
+      sectionStyles: nextStyles,
+    });
+  }
+
+  function updateButtonLink(sectionId: SectionId, target: string) {
+    const currentTarget = buttonLinks[sectionId] ?? "";
+    if (target === currentTarget) {
+      return;
+    }
+
+    const nextButtonLinks: ButtonLinkTargets = { ...buttonLinks };
+    if (target) nextButtonLinks[sectionId] = target;
+    else delete nextButtonLinks[sectionId];
+    commitVisualChange({
+      ...visualHistory.present,
+      buttonLinks: nextButtonLinks,
+    });
+  }
+
   function createCurrentCode(): EditableCode {
     return createEditableCode({
       activity: selectedActivity?.label ?? "",
+      buttonLinks,
       content,
       hiddenLayerIds,
       layout,
       sectionAlignments,
+      sectionStyles,
       sections,
       theme,
     });
@@ -746,6 +912,8 @@ export function StudioApp() {
       sections: nextSections,
       hiddenLayerIds: pruneHiddenLayerIds(hiddenLayerIds, nextSections),
       sectionAlignments: pruneSectionAlignments(sectionAlignments, nextSections),
+      sectionStyles: pruneSectionStyles(sectionStyles, nextSections),
+      buttonLinks: pruneButtonLinks(buttonLinks, nextSections),
     });
     setSelectedLayerIds(["page"]);
     setStructureMessage(
@@ -800,6 +968,8 @@ export function StudioApp() {
       sections: nextSections,
       hiddenLayerIds: pruneHiddenLayerIds(hiddenLayerIds, nextSections),
       sectionAlignments: pruneSectionAlignments(sectionAlignments, nextSections),
+      sectionStyles: pruneSectionStyles(sectionStyles, nextSections),
+      buttonLinks: pruneButtonLinks(buttonLinks, nextSections),
     });
     setSelectedLayerIds((current) => {
       const remaining = current.filter(
@@ -1146,6 +1316,7 @@ export function StudioApp() {
             const bodyPlaceholder = "Aggiungi qui le informazioni che vuoi condividere.";
             const hints = activity ? activityHints[activity]?.[sectionId] : undefined;
             const alignment = getSectionAlignment(sectionAlignments, sectionId, device);
+            const styleOverrides = sectionStyles[sectionId];
 
             return (
               <section
@@ -1154,6 +1325,8 @@ export function StudioApp() {
                 data-layer-id={`section:${sectionId}`}
                 data-layer-kind="section"
                 data-selected-layer={selectedLayerIds.includes(`section:${sectionId}`) ? "true" : undefined}
+                data-section-background={styleOverrides?.background}
+                data-section-spacing={styleOverrides?.spacing}
                 style={alignment ? {
                   textAlign: alignment,
                   alignItems: isHero ? sectionFlexAlignments[alignment] : undefined,
@@ -1570,8 +1743,51 @@ export function StudioApp() {
                     </button>
                   ))}
                 </div>
+                {selectedButtonSectionId && (
+                  <ButtonLinkEditor
+                    key={`${selectedButtonSectionId}:${buttonLinks[selectedButtonSectionId] ?? ""}`}
+                    target={buttonLinks[selectedButtonSectionId] ?? ""}
+                    onSave={(target) => updateButtonLink(selectedButtonSectionId, target)}
+                  />
+                )}
                 {selectedSectionIds.length > 0 && (
                   <>
+                    <h4>Sfondo delle sezioni selezionate</h4>
+                    <div className={styles.modeButtons} role="group" aria-label="Sfondo delle sezioni">
+                      {sectionBackgroundOptions.map((item) => (
+                        <button
+                          key={item.id}
+                          type="button"
+                          aria-pressed={selectedSectionBackground === item.id}
+                          onClick={() => updateSelectedSectionBackground(item.id)}
+                        >
+                          {item.label}
+                        </button>
+                      ))}
+                    </div>
+                    {selectedSectionBackgrounds.size > 1 && (
+                      <p className={styles.panelHint} role="status">
+                        Sfondo diverso tra le sezioni selezionate. Scegli un valore per uniformarle.
+                      </p>
+                    )}
+                    <h4>Spaziatura interna delle sezioni selezionate</h4>
+                    <div className={styles.modeButtons} role="group" aria-label="Spaziatura interna delle sezioni">
+                      {sectionSpacingOptions.map((item) => (
+                        <button
+                          key={item.id}
+                          type="button"
+                          aria-pressed={selectedSectionSpacing === item.id}
+                          onClick={() => updateSelectedSectionSpacing(item.id)}
+                        >
+                          {item.label}
+                        </button>
+                      ))}
+                    </div>
+                    {selectedSectionSpacings.size > 1 && (
+                      <p className={styles.panelHint} role="status">
+                        Spaziatura diversa tra le sezioni selezionate. Scegli un valore per uniformarle.
+                      </p>
+                    )}
                     <h4>
                       Allineamento delle sezioni selezionate · {devices.find((item) => item.id === device)?.label}
                     </h4>

@@ -1,11 +1,13 @@
 import {
   sectionDefinitions,
   type EditableCode,
+  type ButtonLinkTargets,
   type SectionAlignmentOverrides,
   type Device,
   type Layout,
   type ProjectAsset,
   type ProjectContent,
+  type SectionStyleOverrides,
   type SectionId,
   type SectionTextAlignment,
   type Theme,
@@ -13,10 +15,12 @@ import {
 
 type PreviewInput = {
   activity: string;
+  buttonLinks: ButtonLinkTargets;
   content: ProjectContent;
   hiddenLayerIds: string[];
   layout: Layout;
   sectionAlignments: SectionAlignmentOverrides;
+  sectionStyles: SectionStyleOverrides;
   sections: SectionId[];
   theme: Theme;
 };
@@ -77,8 +81,10 @@ export function findAssetForReference(reference: string, assets: ProjectAsset[])
 function createPageMarkup({
   activity,
   content,
+  buttonLinks,
   hiddenLayerIds,
   layout,
+  sectionStyles,
   sections,
   theme,
 }: PreviewInput) {
@@ -99,6 +105,8 @@ function createPageMarkup({
       const kicker = isHero ? activity || "La tua attività" : definition.label;
       const titleClass = values.title?.trim() ? "" : "preview-placeholder";
       const bodyClass = values.body?.trim() ? "" : "preview-placeholder";
+      const styleOverrides = sectionStyles[sectionId];
+      const buttonLink = buttonLinks[sectionId];
       const titleMarkup = hidden.has(`element:${sectionId}:title`)
         ? ""
         : `<h2 class="${titleClass}">${escapeHtml(title)}</h2>`;
@@ -108,10 +116,25 @@ function createPageMarkup({
           : "";
       const buttonMarkup =
         definition.fields.some((field) => field === "button") && !hidden.has(`element:${sectionId}:button`)
-          ? `<button type="button">${escapeHtml(button)}</button>`
+          ? buttonLink
+            ? `<a class="preview-button" href="${escapeHtml(buttonLink)}">${escapeHtml(button)}</a>`
+            : `<button class="preview-button" type="button">${escapeHtml(button)}</button>`
           : "";
+      const styleAttributes = [
+        styleOverrides?.background
+          ? `data-section-background="${styleOverrides.background}"`
+          : "",
+        styleOverrides?.spacing
+          ? `data-section-spacing="${styleOverrides.spacing}"`
+          : "",
+      ].filter(Boolean).join(" ");
+      const attributes = [
+        `class="${className}"`,
+        `data-section-id="${sectionId}"`,
+        styleAttributes,
+      ].filter(Boolean).join(" ");
 
-      return `<section class="${className}" data-section-id="${sectionId}"><span class="preview-section-kicker">${escapeHtml(kicker)}</span>${titleMarkup}${bodyMarkup}${buttonMarkup}</section>`;
+      return `<section ${attributes}><span class="preview-section-kicker">${escapeHtml(kicker)}</span>${titleMarkup}${bodyMarkup}${buttonMarkup}</section>`;
     })
     .join("");
   const emptyMarkup = sections.length
@@ -146,10 +169,14 @@ function createResponsiveAlignmentCss(sectionAlignments: SectionAlignmentOverrid
   return `${desktopRules}${tabletRules ? `@media(max-width:760px){${tabletRules}}` : ""}${phoneRules ? `@media(max-width:520px){${phoneRules}}` : ""}`;
 }
 
+function createSectionStyleCss() {
+  return `[data-section-background="paper"],[data-section-background="white"]{background:var(--preview-paper);color:#263d4a}[data-section-background="white"]{background:#fff}[data-section-background="accent"]{background:var(--preview-accent);color:var(--preview-ink)}[data-section-background="ink"]{background:var(--preview-ink);color:#fff}[data-section-background="accent"] .preview-section-kicker,[data-section-background="accent"] h2,[data-section-background="accent"] p{color:var(--preview-ink)}[data-section-background="ink"] .preview-section-kicker{color:var(--preview-accent)}[data-section-background="ink"] h2,[data-section-background="ink"] p{color:#fff}[data-section-spacing="compact"]{padding:16px}.preview-hero[data-section-spacing="compact"]{padding:20px}[data-section-spacing="spacious"]{padding:40px}.preview-hero[data-section-spacing="spacious"]{padding:48px}@media(max-width:520px){[data-section-spacing="compact"]{padding:12px}.preview-hero[data-section-spacing="compact"]{padding:16px}[data-section-spacing="spacious"]{padding:24px}.preview-hero[data-section-spacing="spacious"]{padding:32px}}`;
+}
+
 function pageCss(input: PreviewInput) {
   const page = createPageMarkup(input);
-  const css = `:root{--preview-ink:${page.colors.ink};--preview-accent:${page.colors.accent};--preview-paper:${page.colors.paper};--preview-gap:${page.spacing}}*{box-sizing:border-box}html{font-family:Arial,Helvetica,sans-serif}body{margin:0;color:#263d4a;background:var(--preview-paper);line-height:1.55}.preview-site-header,.preview-site-footer{display:flex;min-height:52px;align-items:center;justify-content:space-between;gap:12px;padding:12px 22px;border-bottom:1px solid rgba(36,70,91,.12)}.preview-site-header strong,.preview-site-footer strong{overflow:hidden;color:var(--preview-ink);font-family:Georgia,serif;font-size:14px;text-overflow:ellipsis;white-space:nowrap}.preview-site-header nav{display:flex;gap:16px;color:#78838a;font-size:11px}.preview-content{display:grid;gap:var(--preview-gap);padding:20px}.preview-section{padding:24px;border:1px solid rgba(36,70,91,.11);background:rgba(255,255,255,.55)}.preview-hero{display:flex;min-height:250px;flex-direction:column;align-items:flex-start;justify-content:center;padding:36px;background:var(--preview-ink);color:#fff}.preview-section-kicker{display:block;color:#94772e;font-size:10px;font-weight:800;letter-spacing:.12em;text-transform:uppercase}.preview-hero .preview-section-kicker{color:var(--preview-accent)}.preview-section h2{max-width:90%;margin:8px 0 0;color:var(--preview-ink);font-family:Georgia,serif;font-size:clamp(22px,4vw,36px);font-weight:500;letter-spacing:-.04em;line-height:1.1}.preview-hero h2{color:#fff;font-size:clamp(30px,5vw,48px)}.preview-section p{max-width:540px;margin:10px 0 0;color:#73818a;font-size:14px;line-height:1.7;white-space:pre-wrap}.preview-hero p{color:#d4dbe0}.preview-section button{min-height:38px;margin-top:16px;padding:0 16px;border:0;color:#192f40;background:var(--preview-accent);font-size:12px;font-weight:750}.preview-placeholder{color:#9aa2a6!important;font-style:italic}.preview-site-footer{border-top:1px solid rgba(36,70,91,.12);border-bottom:0;color:#8b969a;font-size:10px}.preview-site-footer strong{font-family:Arial,Helvetica,sans-serif;font-size:10px}.preview-empty{min-height:250px}.preview-empty p{color:#73818a}@media(max-width:520px){.preview-site-header,.preview-site-footer{padding-inline:13px}.preview-site-header nav{gap:8px;font-size:9px}.preview-content{padding:12px}.preview-section{padding:16px}.preview-hero{min-height:200px;padding:20px}.preview-section h2{font-size:24px}.preview-hero h2{font-size:30px}}`;
-  return `${css}${createResponsiveAlignmentCss(input.sectionAlignments)}`;
+  const css = `:root{--preview-ink:${page.colors.ink};--preview-accent:${page.colors.accent};--preview-paper:${page.colors.paper};--preview-gap:${page.spacing}}*{box-sizing:border-box}html{font-family:Arial,Helvetica,sans-serif}body{margin:0;color:#263d4a;background:var(--preview-paper);line-height:1.55}.preview-site-header,.preview-site-footer{display:flex;min-height:52px;align-items:center;justify-content:space-between;gap:12px;padding:12px 22px;border-bottom:1px solid rgba(36,70,91,.12)}.preview-site-header strong,.preview-site-footer strong{overflow:hidden;color:var(--preview-ink);font-family:Georgia,serif;font-size:14px;text-overflow:ellipsis;white-space:nowrap}.preview-site-header nav{display:flex;gap:16px;color:#78838a;font-size:11px}.preview-content{display:grid;gap:var(--preview-gap);padding:20px}.preview-section{padding:24px;border:1px solid rgba(36,70,91,.11);background:rgba(255,255,255,.55)}.preview-hero{display:flex;min-height:250px;flex-direction:column;align-items:flex-start;justify-content:center;padding:36px;background:var(--preview-ink);color:#fff}.preview-section-kicker{display:block;color:#94772e;font-size:10px;font-weight:800;letter-spacing:.12em;text-transform:uppercase}.preview-hero .preview-section-kicker{color:var(--preview-accent)}.preview-section h2{max-width:90%;margin:8px 0 0;color:var(--preview-ink);font-family:Georgia,serif;font-size:clamp(22px,4vw,36px);font-weight:500;letter-spacing:-.04em;line-height:1.1}.preview-hero h2{color:#fff;font-size:clamp(30px,5vw,48px)}.preview-section p{max-width:540px;margin:10px 0 0;color:#73818a;font-size:14px;line-height:1.7;white-space:pre-wrap}.preview-hero p{color:#d4dbe0}.preview-section button,.preview-section a.preview-button{display:inline-flex;min-height:38px;align-items:center;margin-top:16px;padding:0 16px;border:0;color:#192f40;background:var(--preview-accent);font-size:12px;font-weight:750;text-decoration:none}.preview-placeholder{color:#9aa2a6!important;font-style:italic}.preview-site-footer{border-top:1px solid rgba(36,70,91,.12);border-bottom:0;color:#8b969a;font-size:10px}.preview-site-footer strong{font-family:Arial,Helvetica,sans-serif;font-size:10px}.preview-empty{min-height:250px}.preview-empty p{color:#73818a}@media(max-width:520px){.preview-site-header,.preview-site-footer{padding-inline:13px}.preview-site-header nav{gap:8px;font-size:9px}.preview-content{padding:12px}.preview-section{padding:16px}.preview-hero{min-height:200px;padding:20px}.preview-section h2{font-size:24px}.preview-hero h2{font-size:30px}}`;
+  return `${css}${createResponsiveAlignmentCss(input.sectionAlignments)}${createSectionStyleCss()}`;
 }
 
 function ensureDocument(html: string) {

@@ -6,15 +6,20 @@ import {
   type ContentKey,
   type Device,
   type EditableCode,
+  type ButtonLinkTargets,
   type EditorMode,
   type ProjectAsset,
   type ProjectContent,
   type SectionContent,
   type SectionAlignmentOverrides,
+  type SectionBackground,
   type SectionId,
+  type SectionSpacing,
+  type SectionStyleOverrides,
   type SectionTextAlignment,
   type Theme,
   type VisualEditorState,
+  isSafeLinkTarget,
 } from "@/lib/studio-data";
 import {
   createProjectZip,
@@ -24,8 +29,8 @@ import {
 import { getHideableLayerIds } from "@/lib/layer-model";
 
 const formatName = "hstudio";
-const formatVersion = 4;
-const supportedFormatVersions = new Set([1, 2, 3, formatVersion]);
+const formatVersion = 5;
+const supportedFormatVersions = new Set([1, 2, 3, 4, formatVersion]);
 const manifestPath = "manifest.json";
 const maxAssetBytes = 20 * 1024 * 1024;
 const maxProjectBytes = 100 * 1024 * 1024;
@@ -37,6 +42,8 @@ const sectionIds = new Set(Object.keys(sectionDefinitions));
 const themeIds = new Set<Theme>(["navy", "olive", "plum"]);
 const sectionAlignmentValues = new Set<SectionTextAlignment>(["left", "center", "right"]);
 const deviceIds = new Set<Device>(["desktop", "tablet", "phone"]);
+const sectionBackgroundValues = new Set<SectionBackground>(["paper", "white", "accent", "ink"]);
+const sectionSpacingValues = new Set<SectionSpacing>(["compact", "spacious"]);
 const visualModes = new Set(["suggested", "blank"]);
 const codeModes = new Set<EditorMode>(["visual", "code"]);
 
@@ -141,6 +148,58 @@ function validateVisualState(value: unknown, version: number): VisualEditorState
     }
   }
 
+  const parsedSectionStyles: SectionStyleOverrides = {};
+  const parsedButtonLinks: ButtonLinkTargets = {};
+  if (version >= 5) {
+    if (!isRecord(value.sectionStyles) || !isRecord(value.buttonLinks)) {
+      throw new Error("Il progetto contiene impostazioni visuali di sezione non valide.");
+    }
+
+    for (const [sectionId, styleValue] of Object.entries(value.sectionStyles)) {
+      if (!activeSections.has(sectionId as SectionId) || !isRecord(styleValue)) {
+        throw new Error("Il progetto contiene impostazioni visuali di sezione non valide.");
+      }
+
+      const parsedStyle: NonNullable<SectionStyleOverrides[SectionId]> = {};
+      if (
+        styleValue.background !== undefined &&
+        (typeof styleValue.background !== "string" ||
+          !sectionBackgroundValues.has(styleValue.background as SectionBackground))
+      ) {
+        throw new Error("Il progetto contiene uno sfondo di sezione non valido.");
+      }
+      if (
+        styleValue.spacing !== undefined &&
+        (typeof styleValue.spacing !== "string" ||
+          !sectionSpacingValues.has(styleValue.spacing as SectionSpacing))
+      ) {
+        throw new Error("Il progetto contiene una spaziatura di sezione non valida.");
+      }
+      if (Object.keys(styleValue).some((key) => key !== "background" && key !== "spacing")) {
+        throw new Error("Il progetto contiene impostazioni visuali di sezione non valide.");
+      }
+      if (styleValue.background !== undefined) {
+        parsedStyle.background = styleValue.background as SectionBackground;
+      }
+      if (styleValue.spacing !== undefined) {
+        parsedStyle.spacing = styleValue.spacing as SectionSpacing;
+      }
+      parsedSectionStyles[sectionId as SectionId] = parsedStyle;
+    }
+
+    for (const [sectionId, target] of Object.entries(value.buttonLinks)) {
+      if (
+        !activeSections.has(sectionId as SectionId) ||
+        !sectionDefinitions[sectionId as SectionId].fields.some((field) => field === "button") ||
+        typeof target !== "string" ||
+        !isSafeLinkTarget(target)
+      ) {
+        throw new Error("Il progetto contiene una destinazione di collegamento non valida.");
+      }
+      parsedButtonLinks[sectionId as SectionId] = target;
+    }
+  }
+
   const sectionContent: ProjectContent["sections"] = {};
   for (const [sectionId, sectionValue] of Object.entries(content.sections)) {
     if (!sectionIds.has(sectionId) || !isRecord(sectionValue)) {
@@ -163,6 +222,8 @@ function validateVisualState(value: unknown, version: number): VisualEditorState
     sections: sections as SectionId[],
     hiddenLayerIds: hiddenLayerIds as string[],
     sectionAlignments: parsedSectionAlignments,
+    sectionStyles: parsedSectionStyles,
+    buttonLinks: parsedButtonLinks,
     content: { brand: content.brand, sections: sectionContent },
     theme: theme as Theme,
     layout,

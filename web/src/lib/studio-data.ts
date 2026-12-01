@@ -61,6 +61,12 @@ export type SectionTextAlignment = "left" | "center" | "right";
 export type SectionAlignmentOverrides = Partial<
   Record<SectionId, Partial<Record<Device, SectionTextAlignment>>>
 >;
+export type SectionBackground = "paper" | "white" | "accent" | "ink";
+export type SectionSpacing = "compact" | "spacious";
+export type SectionStyleOverrides = Partial<
+  Record<SectionId, { background?: SectionBackground; spacing?: SectionSpacing }>
+>;
+export type ButtonLinkTargets = Partial<Record<SectionId, string>>;
 export type Theme = "navy" | "olive" | "plum";
 export type Layout = "spacious" | "compact";
 export type Device = "desktop" | "tablet" | "phone";
@@ -70,6 +76,8 @@ export type VisualEditorState = {
   sections: SectionId[];
   hiddenLayerIds: string[];
   sectionAlignments: SectionAlignmentOverrides;
+  sectionStyles: SectionStyleOverrides;
+  buttonLinks: ButtonLinkTargets;
   content: ProjectContent;
   theme: Theme;
   layout: Layout;
@@ -90,6 +98,31 @@ export const fieldLabels: Record<ContentKey, string> = {
   body: "Testo",
   button: "Testo del pulsante",
 };
+
+export function isSafeLinkTarget(value: string) {
+  const target = value.trim();
+  if (!target || /[\u0000-\u001f\u007f]/.test(target)) return false;
+  if (target.startsWith("#")) return true;
+
+  const scheme = /^([a-z][a-z\d+.-]*):/i.exec(target)?.[1]?.toLocaleLowerCase("en");
+  if (scheme === "http" || scheme === "https") {
+    try {
+      const url = new URL(target);
+      return url.protocol === `${scheme}:` && Boolean(url.hostname) && !url.username && !url.password;
+    } catch {
+      return false;
+    }
+  }
+  if (scheme === "mailto") return target.slice("mailto:".length).trim().length > 0;
+  if (scheme === "tel") return /[0-9]/.test(target.slice("tel:".length));
+  if (scheme) return false;
+
+  try {
+    return new URL(target, "https://landing-builder.invalid").origin === "https://landing-builder.invalid";
+  } catch {
+    return false;
+  }
+}
 
 export const fieldHints: Record<string, Partial<Record<ContentKey, string>>> = {
   hero: {

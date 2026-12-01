@@ -1,8 +1,10 @@
 import {
+  type ButtonLinkTargets,
   fieldLabels,
   sectionDefinitions,
   type SectionAlignmentOverrides,
   type SectionId,
+  type SectionStyleOverrides,
 } from "@/lib/studio-data";
 
 export type LayerNode = {
@@ -59,6 +61,27 @@ export function pruneSectionAlignments(
   for (const sectionId of sections) {
     const alignment = sectionAlignments[sectionId];
     if (alignment) retained[sectionId] = alignment;
+  }
+  return retained;
+}
+
+export function pruneSectionStyles(
+  sectionStyles: SectionStyleOverrides,
+  sections: SectionId[],
+) {
+  const retained: SectionStyleOverrides = {};
+  for (const sectionId of sections) {
+    const style = sectionStyles[sectionId];
+    if (style) retained[sectionId] = style;
+  }
+  return retained;
+}
+
+export function pruneButtonLinks(buttonLinks: ButtonLinkTargets, sections: SectionId[]) {
+  const retained: ButtonLinkTargets = {};
+  for (const sectionId of sections) {
+    const target = buttonLinks[sectionId];
+    if (target) retained[sectionId] = target;
   }
   return retained;
 }

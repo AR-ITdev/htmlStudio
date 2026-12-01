@@ -207,6 +207,216 @@ test("overrides section alignment per device, inherits, resets, and exports resp
   await expect(page.locator('[data-section-id="about"]')).toHaveCSS("text-align", "center");
 });
 
+test("edits selected section backgrounds and spacing, including bulk values", async ({ page }) => {
+  await page.goto("/studio");
+  await page.getByRole("button", { name: "Livelli" }).click();
+
+  const layers = page.getByRole("complementary", { name: "Livelli" });
+  const about = layers.getByRole("button", { name: "Presentazione dell'attività", exact: true });
+  await about.click();
+  await page.getByRole("button", { name: "Aspetto" }).click();
+  await page.getByRole("group", { name: "Sfondo delle sezioni" })
+    .getByRole("button", { name: "Colore in evidenza" }).click();
+  await page.getByRole("group", { name: "Spaziatura interna delle sezioni" })
+    .getByRole("button", { name: "Ampia" }).click();
+  await expect(page.locator('[data-section-id="about"]'))
+    .toHaveAttribute("data-section-background", "accent");
+  await expect(page.locator('[data-section-id="about"]'))
+    .toHaveAttribute("data-section-spacing", "spacious");
+  await expect(page.locator('[data-section-id="about"]')).toHaveCSS("padding-top", "40px");
+  await page.getByRole("button", { name: "Anteprima telefono" }).click();
+  await expect(page.locator('[data-section-id="about"]')).toHaveCSS("padding-top", "24px");
+  await page.getByRole("button", { name: "Anteprima desktop" }).click();
+
+  await page.getByRole("button", { name: "Livelli" }).click();
+  await page.getByRole("complementary", { name: "Livelli" })
+    .getByRole("button", { name: "Servizi o prodotti", exact: true })
+    .click({ modifiers: ["ControlOrMeta"] });
+  await page.getByRole("button", { name: "Aspetto" }).click();
+  await expect(page.getByText(
+    "Sfondo diverso tra le sezioni selezionate. Scegli un valore per uniformarle.",
+  )).toBeVisible();
+  await expect(page.getByText(
+    "Spaziatura diversa tra le sezioni selezionate. Scegli un valore per uniformarle.",
+  )).toBeVisible();
+  await page.getByRole("group", { name: "Sfondo delle sezioni" })
+    .getByRole("button", { name: "Colore in evidenza" }).click();
+  await page.getByRole("group", { name: "Spaziatura interna delle sezioni" })
+    .getByRole("button", { name: "Ampia" }).click();
+  await expect(page.locator('[data-section-id="services"]'))
+    .toHaveAttribute("data-section-background", "accent");
+  await expect(page.locator('[data-section-id="services"]'))
+    .toHaveAttribute("data-section-spacing", "spacious");
+
+  await page.getByRole("button", { name: "Esporta progetto" }).click();
+  const projectPromise = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Salva progetto modificabile (.hstudio)" }).click();
+  const project = await projectPromise;
+  const projectPath = await project.path();
+  if (!projectPath) throw new Error("Il file progetto scaricato non è disponibile per il test.");
+  await page.getByLabel("Seleziona un progetto .hstudio").setInputFiles({
+    name: project.suggestedFilename(),
+    mimeType: "application/zip",
+    buffer: await readFile(projectPath),
+  });
+
+  await expect(page.locator('[data-section-id="about"]'))
+    .toHaveAttribute("data-section-background", "accent");
+  await expect(page.locator('[data-section-id="services"]'))
+    .toHaveAttribute("data-section-spacing", "spacious");
+  await page.getByRole("button", { name: "Apri modalità codice" }).click();
+  await expect(page.getByLabel("HTML · index.html"))
+    .toHaveValue(/data-section-background="accent"/);
+  await expect(page.getByLabel("CSS · styles.css"))
+    .toHaveValue(/data-section-background="accent"\]\{background:var\(--preview-accent\)/);
+});
+
+test("saves safe button destinations and rejects active-content URL schemes", async ({ page }) => {
+  await page.goto("/studio");
+  await page.getByRole("button", { name: "Livelli" }).click();
+  await page.getByRole("complementary", { name: "Livelli" })
+    .getByRole("button", {
+      name: "Testo del pulsante · Apertura · titolo e pulsante",
+      exact: true,
+    })
+    .click();
+  await page.getByRole("button", { name: "Aspetto" }).click();
+
+  const destination = page.getByLabel("Destinazione");
+  await destination.fill("javascript:alert(1)");
+  await page.getByRole("button", { name: "Salva destinazione" }).click();
+  await expect(page.getByText(
+    "Usa un link web, email, telefono, un'ancora o un percorso relativo.",
+    { exact: true },
+  )).toBeVisible();
+  await page.getByRole("button", { name: "Apri modalità codice" }).click();
+  await expect(page.getByLabel("HTML · index.html")).not.toHaveValue(/javascript:alert/);
+  await page.getByRole("button", { name: "Torna alla pagina visuale" }).click();
+
+  await page.getByRole("button", { name: "Livelli" }).click();
+  await page.getByRole("complementary", { name: "Livelli" })
+    .getByRole("button", {
+      name: "Testo del pulsante · Apertura · titolo e pulsante",
+      exact: true,
+    })
+    .click();
+  await page.getByRole("button", { name: "Aspetto" }).click();
+  await page.getByLabel("Destinazione").fill("mailto:info@example.it");
+  await page.getByRole("button", { name: "Salva destinazione" }).click();
+  await expect(page.getByLabel("Destinazione")).toHaveValue("mailto:info@example.it");
+  await page.getByRole("button", { name: "Apri modalità codice" }).click();
+  await expect(page.getByLabel("HTML · index.html"))
+    .toHaveValue(/<a class="preview-button" href="mailto:info@example\.it">/);
+  await page.getByRole("button", { name: "Torna alla pagina visuale" }).click();
+
+  await page.getByRole("button", { name: "Esporta progetto" }).click();
+  const projectPromise = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Salva progetto modificabile (.hstudio)" }).click();
+  const project = await projectPromise;
+  const projectPath = await project.path();
+  if (!projectPath) throw new Error("Il file progetto scaricato non è disponibile per il test.");
+  await page.getByLabel("Seleziona un progetto .hstudio").setInputFiles({
+    name: project.suggestedFilename(),
+    mimeType: "application/zip",
+    buffer: await readFile(projectPath),
+  });
+  await expect(page.getByRole("status").filter({ hasText: "aperto." })).toBeVisible();
+  await page.getByRole("button", { name: "Livelli" }).click();
+  await page.getByRole("complementary", { name: "Livelli" })
+    .getByRole("button", {
+      name: "Testo del pulsante · Apertura · titolo e pulsante",
+      exact: true,
+    })
+    .click();
+  await page.getByRole("button", { name: "Aspetto" }).click();
+  await expect(page.getByLabel("Destinazione")).toHaveValue("mailto:info@example.it");
+});
+
+test("opens version 4 projects with responsive alignment and default section controls", async ({ page }) => {
+  await page.goto("/studio");
+  const legacyManifest = {
+    format: "hstudio",
+    version: 4,
+    mode: "visual",
+    visual: {
+      activity: "",
+      startMode: "suggested",
+      sections: ["hero"],
+      hiddenLayerIds: [],
+      sectionAlignments: { hero: { desktop: "center" } },
+      content: { brand: "", sections: {} },
+      theme: "navy",
+      layout: "spacious",
+    },
+    code: {
+      html: { name: "index.html", path: "files/html/main.html" },
+      css: [],
+      js: [],
+    },
+  };
+  const archive = zipSync({
+    "manifest.json": strToU8(JSON.stringify(legacyManifest)),
+    "files/html/main.html": strToU8("<!doctype html><html><body></body></html>"),
+  });
+  await page.getByLabel("Seleziona un progetto .hstudio").setInputFiles({
+    name: "legacy-v4.hstudio",
+    mimeType: "application/zip",
+    buffer: Buffer.from(archive),
+  });
+
+  await expect(page.getByRole("status").filter({ hasText: 'Progetto "legacy-v4.hstudio" aperto.' })).toBeVisible();
+  await expect(page.locator('[data-section-id="hero"]')).toHaveCSS("text-align", "center");
+  await expect(page.locator('[data-section-id="hero"]'))
+    .not.toHaveAttribute("data-section-background");
+  await page.getByRole("button", { name: "Livelli" }).click();
+  await page.getByRole("complementary", { name: "Livelli" })
+    .getByRole("button", { name: "Testo del pulsante · Apertura · titolo e pulsante", exact: true })
+    .click();
+  await page.getByRole("button", { name: "Aspetto" }).click();
+  await expect(page.getByLabel("Destinazione")).toHaveValue("");
+});
+
+test("rejects unsafe button destinations in a version 5 .hstudio project", async ({ page }) => {
+  await page.goto("/studio");
+  const manifest = {
+    format: "hstudio",
+    version: 5,
+    mode: "visual",
+    visual: {
+      activity: "",
+      startMode: "suggested",
+      sections: ["hero"],
+      hiddenLayerIds: [],
+      sectionAlignments: {},
+      sectionStyles: {},
+      buttonLinks: { hero: "javascript:alert(1)" },
+      content: { brand: "", sections: {} },
+      theme: "navy",
+      layout: "spacious",
+    },
+    code: {
+      html: { name: "index.html", path: "files/html/main.html" },
+      css: [],
+      js: [],
+    },
+  };
+  const archive = zipSync({
+    "manifest.json": strToU8(JSON.stringify(manifest)),
+    "files/html/main.html": strToU8("<!doctype html><html><body></body></html>"),
+  });
+  await page.getByLabel("Seleziona un progetto .hstudio").setInputFiles({
+    name: "unsafe-link.hstudio",
+    mimeType: "application/zip",
+    buffer: Buffer.from(archive),
+  });
+
+  await expect(page.getByText(
+    "Il progetto contiene una destinazione di collegamento non valida.",
+    { exact: true },
+  )).toBeVisible();
+  await expect(page.locator('[data-section-id="hero"]')).toBeVisible();
+});
+
 test("hides and restores a layer across preview, generated HTML, and .hstudio", async ({ page }) => {
   await page.goto("/studio");
 

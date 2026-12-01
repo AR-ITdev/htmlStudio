@@ -98,6 +98,7 @@
 .iconButton:focus-visible,
 .activityOption:focus-visible,
 .modeButtons button:focus-visible,
+.formSubmit:focus-visible,
 .addSectionGrid button:focus-visible,
 .themeOptions button:focus-visible,
 .layerTreeButton:focus-visible,
@@ -266,6 +267,34 @@
   font-size: 11px;
 }
 
+.buttonLinkForm {
+  display: grid;
+  gap: 7px;
+  margin-top: 17px;
+}
+
+.buttonLinkForm h4 {
+  margin-top: 0;
+}
+
+.buttonLinkForm label {
+  display: grid;
+  gap: 6px;
+  color: #d1d2cf;
+  font-size: 10px;
+}
+
+.buttonLinkForm .panelHint,
+.formError {
+  margin: 0;
+}
+
+.formError {
+  color: #ffb5a8;
+  font-size: 10px;
+  line-height: 1.5;
+}
+
 .previewBrand {
   color: var(--preview-ink);
   font-family: Georgia, serif;
@@ -374,6 +403,59 @@
 
 .previewHero p {
   color: #d4dbe0;
+}
+
+.previewSection[data-section-background="paper"],
+.previewSection[data-section-background="white"] {
+  color: #263d4a;
+  background: var(--preview-paper);
+}
+
+.previewSection[data-section-background="white"] {
+  background: #fff;
+}
+
+.previewSection[data-section-background="accent"] {
+  color: var(--preview-ink);
+  background: var(--preview-accent);
+}
+
+.previewSection[data-section-background="ink"] {
+  color: #fff;
+  background: var(--preview-ink);
+}
+
+.previewSection[data-section-background="paper"] .sectionKicker,
+.previewSection[data-section-background="white"] .sectionKicker,
+.previewSection[data-section-background="accent"] .sectionKicker,
+.previewSection[data-section-background="accent"] h2,
+.previewSection[data-section-background="accent"] p {
+  color: var(--preview-ink);
+}
+
+.previewSection[data-section-background="ink"] .sectionKicker {
+  color: var(--preview-accent);
+}
+
+.previewSection[data-section-background="ink"] h2,
+.previewSection[data-section-background="ink"] p {
+  color: #fff;
+}
+
+.previewPage .previewSection[data-section-spacing="compact"] {
+  padding: 16px;
+}
+
+.previewPage .previewHero[data-section-spacing="compact"] {
+  padding: 20px;
+}
+
+.previewPage .previewSection[data-section-spacing="spacious"] {
+  padding: 40px;
+}
+
+.previewPage .previewHero[data-section-spacing="spacious"] {
+  padding: 48px;
 }
 
 .previewButton {
@@ -641,7 +723,8 @@
 .addSectionGrid button,
 .codeAssetActions button,
 .returnVisualButton,
-.inheritAlignmentButton {
+.inheritAlignmentButton,
+.formSubmit {
   min-height: 36px;
   padding: 7px 9px;
   border: 1px solid #3b3e45;
@@ -655,6 +738,7 @@
 
 .modeButtons button:hover,
 .modeButtons button[aria-pressed="true"],
+.formSubmit:hover,
 .themeOptions button:hover,
 .themeOptions button[aria-pressed="true"] {
   border-color: #ac9148;
@@ -1155,6 +1239,22 @@
   .previewPage[data-device="phone"] {
     min-height: 520px;
   }
+}
+
+.previewPage[data-device="phone"] .previewSection[data-section-spacing="compact"] {
+  padding: 12px;
+}
+
+.previewPage[data-device="phone"] .previewHero[data-section-spacing="compact"] {
+  padding: 16px;
+}
+
+.previewPage[data-device="phone"] .previewSection[data-section-spacing="spacious"] {
+  padding: 24px;
+}
+
+.previewPage[data-device="phone"] .previewHero[data-section-spacing="spacious"] {
+  padding: 32px;
 }
 
 @media (prefers-reduced-motion: reduce) {
