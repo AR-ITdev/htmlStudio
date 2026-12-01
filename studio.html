@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="it">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#101216">
+    <meta name="description" content="Demo interattiva del percorso guidato di Landing Builder.">
+    <link rel="icon" href="./favicon.svg" type="image/svg+xml">
+    <title>Demo interattiva — Landing Builder</title>
+    <link rel="stylesheet" href="./styles.css">
+    <script src="./studio.js" defer></script>
+  </head>
+  <body class="studio-page">
+    <header class="studio-header">
+      <a class="brand-lockup brand-lockup-light" href="./index.html">
+        <span class="brand-mark" aria-hidden="true">LB</span>
+        <span class="brand-name">Landing Builder</span>
+      </a>
+      <div class="studio-header-center">
+        <span class="prototype-tag"><i></i> Prototipo interattivo</span>
+        <span class="prototype-note">Simulazione: non importa, salva o esporta file</span>
+      </div>
+      <a class="studio-back-link" href="./index.html"><span aria-hidden="true">←</span> Presentazione</a>
+    </header>
+
+    <main class="studio-main">
+      <div class="studio-intro">
+        <div>
+          <p class="eyebrow eyebrow-on-dark">Il tuo spazio di lavoro</p>
+          <h1>Costruiamo la tua pagina<span>.</span></h1>
+        </div>
+        <p class="studio-intro-copy">Un passaggio alla volta. Le modifiche aggiornano l'anteprima; questa demo non crea file reali.</p>
+      </div>
+
+      <nav class="stepper" aria-label="Passaggi per creare la pagina">
+        <button class="stepper-item is-current" type="button" data-step-nav="1" aria-current="step">
+          <span class="stepper-number">01</span><span class="stepper-label">Attività</span>
+        </button>
+        <button class="stepper-item" type="button" data-step-nav="2" disabled>
+          <span class="stepper-number">02</span><span class="stepper-label">Struttura</span>
+        </button>
+        <button class="stepper-item" type="button" data-step-nav="3" disabled>
+          <span class="stepper-number">03</span><span class="stepper-label">Contenuti</span>
+        </button>
+        <button class="stepper-item" type="button" data-step-nav="4" disabled>
+          <span class="stepper-number">04</span><span class="stepper-label">Aspetto</span>
+        </button>
+        <button class="stepper-item" type="button" data-step-nav="5" disabled>
+          <span class="stepper-number">05</span><span class="stepper-label">Anteprima</span>
+        </button>
+      </nav>
+
+      <div class="studio-layout">
+        <section class="editor-panel" aria-label="Configurazione della pagina">
+          <div class="editor-panel-top">
+            <div>
+              <span class="editor-kicker" id="step-kicker">PASSAGGIO 01 DI 05</span>
+              <h2 id="step-heading" tabindex="-1">Da dove partiamo?</h2>
+            </div>
+            <span class="editor-save-note"><i></i> Non salvato</span>
+          </div>
+
+          <div class="step-content">
+            <section class="step-panel" data-step-panel="1" aria-labelledby="activity-title">
+              <div class="panel-intro">
+                <h3 id="activity-title">Di cosa ti occupi?</h3>
+                <p>Scegli l'attività più vicina alla tua. Ti mostriamo una struttura di partenza che potrai cambiare come vuoi.</p>
+              </div>
+              <label class="field-label" for="activity-search">Cerca un'attività o una professione</label>
+              <div class="search-field">
+                <span aria-hidden="true">⌕</span>
+                <input id="activity-search" type="search" placeholder="Es. studio, negozio, corso" autocomplete="off">
+              </div>
+              <div class="activity-grid" id="activity-options" role="group" aria-label="Attività disponibili"></div>
+              <p class="field-hint" id="activity-status" role="status" aria-live="polite">Puoi cambiare questa scelta più avanti.</p>
+            </section>
+
+            <section class="step-panel" data-step-panel="2" aria-labelledby="structure-title" hidden>
+              <div class="panel-intro">
+                <h3 id="structure-title">Definiamo lo scheletro</h3>
+                <p>Parti da una proposta guidata o da una pagina vuota. Prima organizzi le sezioni, poi aggiungi i tuoi contenuti.</p>
+              </div>
+              <div class="start-options" role="group" aria-label="Punto di partenza">
+                <button class="start-option is-selected" type="button" data-start-mode="suggested" aria-pressed="true">
+                  <span class="start-option-icon" aria-hidden="true">✳</span>
+                  <span><b>Usa una struttura suggerita</b><small>Una base da personalizzare per la tua attività.</small></span>
+                  <span class="option-radio" aria-hidden="true"></span>
+                </button>
+                <button class="start-option" type="button" data-start-mode="blank" aria-pressed="false">
+                  <span class="start-option-icon start-option-icon-blank" aria-hidden="true">＋</span>
+                  <span><b>Parti da una pagina vuota</b><small>Scegli tu ogni sezione, senza una struttura iniziale.</small></span>
+                  <span class="option-radio" aria-hidden="true"></span>
+                </button>
+              </div>
+              <div class="section-list-heading">
+                <div>
+                  <h4>Le sezioni della pagina</h4>
+                  <p id="section-count">Puoi riordinarle o modificarle.</p>
+                </div>
+                <span class="section-count-badge" id="section-count-badge">4</span>
+              </div>
+              <div class="section-list" id="section-list" aria-live="polite"></div>
+              <div class="add-section-row">
+                <label class="visually-hidden" for="section-picker">Seleziona una sezione da aggiungere</label>
+                <select id="section-picker">
+                  <option value="">Aggiungi una sezione…</option>
+                  <option value="gallery">Galleria</option>
+                  <option value="testimonials">Recensioni</option>
+                  <option value="faq">Domande frequenti</option>
+                  <option value="hours">Orari e informazioni</option>
+                  <option value="portfolio">Progetti e portfolio</option>
+                </select>
+                <button class="button button-quiet" id="add-section" type="button">Aggiungi</button>
+              </div>
+              <p class="field-hint" id="structure-status" role="status" aria-live="polite"></p>
+            </section>
+
+            <section class="step-panel" data-step-panel="3" aria-labelledby="content-title" hidden>
+              <div class="panel-intro">
+                <h3 id="content-title">Metti le tue parole</h3>
+                <p>I campi sono vuoti apposta. Gli esempi nei segnaposto ti aiutano a capire cosa inserire; i testi restano tuoi.</p>
+              </div>
+              <div class="form-field">
+                <label class="field-label" for="brand-name">Nome dell'attività</label>
+                <input class="text-input" id="brand-name" type="text" placeholder="Es. Studio Aurora" autocomplete="organization">
+                <span class="field-hint">Il nome che apparirà nella navigazione della pagina.</span>
+              </div>
+              <div id="content-fields" class="content-fields"></div>
+              <p class="field-hint">Puoi tornare qui in qualsiasi momento e cambiare i contenuti.</p>
+            </section>
+
+            <section class="step-panel" data-step-panel="4" aria-labelledby="appearance-title" hidden>
+              <div class="panel-intro">
+                <h3 id="appearance-title">Scegli il tuo stile</h3>
+                <p>Prova colori e disposizione: l'anteprima si aggiorna subito.</p>
+              </div>
+              <fieldset class="appearance-fieldset">
+                <legend>Palette colore</legend>
+                <div class="palette-options">
+                  <button class="palette-option is-selected" type="button" data-theme="navy" aria-label="Seleziona palette blu e oro" aria-pressed="true">
+                    <span class="palette-swatch swatch-navy"><i></i><i></i><i></i></span><span>Blu &amp; oro</span>
+                  </button>
+                  <button class="palette-option" type="button" data-theme="olive" aria-label="Seleziona palette verde oliva" aria-pressed="false">
+                    <span class="palette-swatch swatch-olive"><i></i><i></i><i></i></span><span>Oliva</span>
+                  </button>
+                  <button class="palette-option" type="button" data-theme="plum" aria-label="Seleziona palette prugna" aria-pressed="false">
+                    <span class="palette-swatch swatch-plum"><i></i><i></i><i></i></span><span>Prugna</span>
+                  </button>
+                </div>
+              </fieldset>
+              <fieldset class="appearance-fieldset layout-fieldset">
+                <legend>Disposizione dei contenuti</legend>
+                <div class="layout-options">
+                  <button class="layout-option is-selected" type="button" data-layout="spacious" aria-pressed="true">
+                    <span class="layout-icon layout-icon-spacious" aria-hidden="true"><i></i><i></i><i></i></span>
+                    <span><b>Aria</b><small>Più spazio tra le sezioni</small></span>
+                  </button>
+                  <button class="layout-option" type="button" data-layout="compact" aria-pressed="false">
+                    <span class="layout-icon layout-icon-compact" aria-hidden="true"><i></i><i></i><i></i></span>
+                    <span><b>Compatta</b><small>Contenuti più vicini</small></span>
+                  </button>
+                </div>
+              </fieldset>
+              <div class="advanced-code-card">
+                <div><span class="code-symbol" aria-hidden="true">&lt;/&gt;</span><span><b>Vuoi più controllo?</b><small>Il codice HTML, CSS e JavaScript è disponibile in una modalità avanzata.</small></span></div>
+                <button class="button button-code" id="code-mode-toggle" type="button" aria-pressed="false">Mostra demo codice</button>
+              </div>
+            </section>
+
+            <section class="step-panel" data-step-panel="5" aria-labelledby="review-title" hidden>
+              <div class="panel-intro">
+                <h3 id="review-title">Dai un ultimo sguardo</h3>
+                <p>Controlla la struttura e l'aspetto nelle tre anteprime. Nella versione completa, qui potrai preparare i file da scaricare.</p>
+              </div>
+              <div class="review-card">
+                <div class="review-heading"><span class="review-check" aria-hidden="true">✓</span><div><b>La tua pagina</b><small>Riepilogo delle scelte della demo</small></div></div>
+                <dl class="review-list">
+                  <div><dt>Attività</dt><dd id="review-activity">Da scegliere</dd></div>
+                  <div><dt>Struttura</dt><dd id="review-structure">—</dd></div>
+                  <div><dt>Sezioni</dt><dd id="review-sections">—</dd></div>
+                  <div><dt>Stile</dt><dd id="review-style">Blu &amp; oro · Aria</dd></div>
+                </dl>
+              </div>
+              <div class="export-preview-card">
+                <div class="export-file-icon" aria-hidden="true">&lt;/&gt;</div>
+                <div><b>Esportazione non attiva nella demo</b><p>La versione completa potrà preparare file HTML, CSS e JavaScript oppure un archivio ZIP.</p></div>
+              </div>
+              <p class="demo-feedback" id="demo-feedback" role="status" aria-live="polite"></p>
+            </section>
+          </div>
+
+          <div class="editor-footer">
+            <button class="button button-quiet" id="previous-step" type="button" disabled><span aria-hidden="true">←</span> Indietro</button>
+            <span class="footer-step-count" id="footer-step-count">1 di 5</span>
+            <button class="button button-accent" id="next-step" type="button" disabled>Continua <span aria-hidden="true">→</span></button>
+            <button class="button button-accent" id="finish-demo" type="button" hidden>Termina demo <span aria-hidden="true">✓</span></button>
+          </div>
+        </section>
+
+        <section class="preview-panel" aria-label="Anteprima live">
+          <div class="preview-toolbar">
+            <div>
+              <span class="preview-kicker">ANTEPRIMA LIVE</span>
+              <h2>La tua pagina</h2>
+            </div>
+            <div class="device-switcher" role="group" aria-label="Formato dell'anteprima">
+              <button type="button" data-device="desktop" aria-label="Anteprima desktop" aria-pressed="true"><span class="device-icon device-desktop" aria-hidden="true"></span><span class="device-label">Desktop</span></button>
+              <button type="button" data-device="tablet" aria-label="Anteprima tablet" aria-pressed="false"><span class="device-icon device-tablet" aria-hidden="true"></span><span class="device-label">Tablet</span></button>
+              <button type="button" data-device="phone" aria-label="Anteprima telefono" aria-pressed="false"><span class="device-icon device-phone" aria-hidden="true"></span><span class="device-label">Telefono</span></button>
+            </div>
+          </div>
+          <div class="preview-stage" id="preview-stage" data-device="desktop">
+            <article class="preview-page" id="preview-page" data-theme="navy" data-layout="spacious" aria-label="Anteprima della landing page">
+              <header class="preview-site-header">
+                <span class="preview-brand" id="preview-brand">Il nome della tua attività</span>
+                <nav aria-label="Menu della pagina di anteprima"><span>La tua pagina</span><span>Contatti</span></nav>
+              </header>
+              <div class="preview-content" id="preview-content"></div>
+              <footer class="preview-site-footer"><span id="preview-footer-brand">Il nome della tua attività</span><span>Creato con Landing Builder</span></footer>
+            </article>
+            <div class="code-preview" id="code-preview" hidden>
+              <div class="code-preview-heading"><span class="code-window-dots" aria-hidden="true">● ● ●</span><b>Modalità codice · anteprima</b></div>
+              <p>Nel prodotto completo, questa modalità avanzata permetterà di modificare direttamente il codice.</p>
+              <pre><code id="code-sample"></code></pre>
+              <span class="code-readonly-note">Codice dimostrativo · non modificabile in questo prototipo</span>
+            </div>
+          </div>
+          <div class="preview-caption"><span class="live-indicator" aria-hidden="true"></span><span>Le modifiche si riflettono qui in tempo reale</span><span class="preview-zoom">Vista <b id="device-caption">desktop</b></span></div>
+        </section>
+      </div>
+      <p class="prototype-disclaimer">Questa è una demo visiva. I dati inseriti restano nella pagina aperta e non vengono salvati o esportati.</p>
+    </main>
+  </body>
+</html>

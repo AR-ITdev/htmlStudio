@@ -1,0 +1,22 @@
+flowchart LR
+    user[Utente]
+    hosting[Hosting web<br/>da definire]
+
+    subgraph browser[Browser dell'utente]
+        app[Interfaccia React / Next.js<br/>Tailwind CSS]
+        editor[Editor visuale<br/>e modello del progetto]
+        importer[Importazione di file locali]
+        preview[Anteprima isolata]
+        generator[Generazione HTML, CSS e JavaScript]
+        download[Download dei file<br/>e dell'archivio ZIP]
+    end
+
+    user --> app
+    hosting -->|risorse dell'app| app
+    app --> editor
+    importer --> editor
+    editor --> preview
+    editor --> generator
+    generator --> download
+    user -->|seleziona i file dal computer| importer
+    download -->|salvataggio sul computer| user
