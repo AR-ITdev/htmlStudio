@@ -21,11 +21,12 @@ test("isolates imported project preview without dropping CSS", async ({ page }) 
   await expect(page.getByText(/gli script non vengono eseguiti nell'anteprima/i)).toBeVisible();
 
   const iframe = page.locator('iframe[title="Anteprima isolata della landing page"]');
-  await expect(iframe).toHaveAttribute("sandbox", "");
+  await expect(iframe).toHaveAttribute("sandbox", "allow-same-origin");
+  await expect(iframe).not.toHaveAttribute("sandbox", /allow-scripts/);
   const srcdoc = await iframe.getAttribute("srcdoc");
   expect(srcdoc).not.toBeNull();
   expect(srcdoc).toContain("script-src 'none'");
-  expect(srcdoc).toContain("img-src 'none'");
+  expect(srcdoc).toContain("img-src blob:");
   expect(srcdoc).not.toMatch(/<script\b/i);
   expect(srcdoc).not.toMatch(/http-equiv\s*=\s*["']?refresh/i);
   expect(srcdoc).not.toMatch(/rel\s*=\s*["']?preconnect/i);

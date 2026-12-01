@@ -100,7 +100,7 @@ Le funzioni seguenti sono approvate e tracciate nella roadmap:
 - sezioni e template riutilizzabili;
 - verifiche SEO e accessibilità non bloccanti prima dell'esportazione.
 
-Il pacchetto `.hstudio` è un archivio ZIP locale con manifest JSON e risorse, distinto dallo ZIP statico del sito. Sono supportati PNG, JPEG, WebP e GIF; SVG sarà accettato solo dopo sanitizzazione con DOMPurify. I limiti approvati per #12 sono 20 MB per risorsa non compressa, 150 MB totali non compressi, 150 MB per l'archivio compresso e massimo 200 immagini per progetto. La stima del picco principale durante l'apertura è circa 300 MB, oltre al browser e alla preview. Non sono introdotti autosalvataggio nel browser, cloud o backend.
+Il pacchetto `.hstudio` è un archivio ZIP locale con manifest JSON e risorse, distinto dallo ZIP statico del sito. Sono supportati PNG, JPEG, WebP e GIF; gli SVG sono sanitizzati con DOMPurify prima dell'uso. I limiti approvati per #12 sono 20 MB per risorsa non compressa, 150 MB totali non compressi, 150 MB per l'archivio compresso e massimo 200 immagini per progetto. La preview usa URL Blob locali; l'iframe sandboxed non abilita script e la CSP blocca richieste esterne. La stima del picco principale durante l'apertura è circa 300 MB, oltre al browser e alla preview. Non sono introdotti autosalvataggio nel browser, cloud o backend.
 
 Fino al completamento delle relative issue, i limiti e i criteri di accettazione descritti sopra restano quelli della versione corrente. La roadmap è in [feature-editor-enhancements-roadmap.md](../plans/feature-editor-enhancements-roadmap.md); la decisione sul formato è registrata in [ADR-002](../../ADR.md#adr-002--file-progetto-locale-hstudio).
 

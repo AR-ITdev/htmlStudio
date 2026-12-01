@@ -1,6 +1,45 @@
 import { expect, test } from "@playwright/test";
 import { readFile } from "node:fs/promises";
-import { strToU8, zipSync } from "fflate";
+import { deflateSync } from "node:zlib";
+import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
+
+const onePixelPng = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==",
+  "base64",
+);
+const crcTable = Uint32Array.from({ length: 256 }, (_, value) => {
+  let crc = value;
+  for (let bit = 0; bit < 8; bit += 1) crc = crc & 1 ? 0xedb88320 ^ (crc >>> 1) : crc >>> 1;
+  return crc >>> 0;
+});
+
+function pngChunk(type: string, data: Buffer) {
+  const typeBytes = Buffer.from(type, "ascii");
+  const checksumInput = Buffer.concat([typeBytes, data]);
+  let checksum = 0xffffffff;
+  for (const byte of checksumInput) {
+    checksum = crcTable[(checksum ^ byte) & 0xff] ^ (checksum >>> 8);
+  }
+  const header = Buffer.alloc(4);
+  header.writeUInt32BE(data.length);
+  const checksumBuffer = Buffer.alloc(4);
+  checksumBuffer.writeUInt32BE((checksum ^ 0xffffffff) >>> 0);
+  return Buffer.concat([header, checksumInput, checksumBuffer]);
+}
+
+function createPngAtSize(targetSize: number) {
+  const signature = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  const header = pngChunk("IHDR", Buffer.from([
+    0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0,
+  ]));
+  const pixels = pngChunk("IDAT", deflateSync(Buffer.from([0, 255, 0, 0, 255])));
+  const end = pngChunk("IEND", Buffer.alloc(0));
+  const fixed = Buffer.concat([signature, header, pixels, end]);
+  const textPrefix = Buffer.from("Description\0", "ascii");
+  const textLength = targetSize - fixed.length - 12;
+  const text = Buffer.concat([textPrefix, Buffer.alloc(textLength - textPrefix.length, 0x78)]);
+  return Buffer.concat([fixed, pngChunk("tEXt", text)]);
+}
 
 test("commits inline text edits to the project source", async ({ page }) => {
   await page.goto("/studio");
@@ -376,6 +415,46 @@ test("opens version 4 projects with responsive alignment and default section con
   await expect(page.getByLabel("Destinazione")).toHaveValue("");
 });
 
+test("opens version 5 projects without assets using the version 6 defaults", async ({ page }) => {
+  await page.goto("/studio");
+  const legacyManifest = {
+    format: "hstudio",
+    version: 5,
+    mode: "visual",
+    visual: {
+      activity: "",
+      startMode: "suggested",
+      sections: ["hero"],
+      hiddenLayerIds: [],
+      sectionAlignments: {},
+      sectionStyles: {},
+      buttonLinks: {},
+      content: { brand: "", sections: {} },
+      theme: "navy",
+      layout: "spacious",
+    },
+    code: {
+      html: { name: "index.html", path: "files/html/main.html" },
+      css: [],
+      js: [],
+    },
+  };
+  const archive = zipSync({
+    "manifest.json": strToU8(JSON.stringify(legacyManifest)),
+    "files/html/main.html": strToU8("<!doctype html><html><body></body></html>"),
+  });
+  await page.getByLabel("Seleziona un progetto .hstudio").setInputFiles({
+    name: "legacy-v5.hstudio",
+    mimeType: "application/zip",
+    buffer: Buffer.from(archive),
+  });
+
+  await expect(page.getByRole("status").filter({ hasText: 'Progetto "legacy-v5.hstudio" aperto.' })).toBeVisible();
+  await expect(page.locator('[data-section-id="hero"]')).toBeVisible();
+  await page.getByRole("button", { name: "Risorse" }).click();
+  await expect(page.getByText("0 / 200 immagini")).toBeVisible();
+});
+
 test("rejects unsafe button destinations in a version 5 .hstudio project", async ({ page }) => {
   await page.goto("/studio");
   const manifest = {
@@ -733,6 +812,274 @@ test("saves and restores imported code and its local files in .hstudio", async (
   await expect(page.getByLabel("HTML · index.html")).toHaveValue(/Pagina importata/);
   await expect(page.getByLabel("CSS · styles.css")).toHaveValue("body { color: olive; }");
   await expect(page.getByLabel("JavaScript · script.js")).toHaveValue("window.projectLoaded = false;");
+});
+
+test("imports, assigns, exports, and restores a local image asset", async ({ page }) => {
+  await page.goto("/studio");
+  await page.getByRole("button", { name: "Risorse" }).click();
+  await page.getByLabel("Seleziona immagini da aggiungere alla libreria").setInputFiles({
+    name: "hero.png",
+    mimeType: "image/png",
+    buffer: onePixelPng,
+  });
+  await expect(page.getByText("hero.png", { exact: true })).toBeVisible();
+
+  await page.getByRole("button", { name: "Livelli" }).click();
+  const layers = page.getByRole("complementary", { name: "Livelli" });
+  await layers.getByRole("button", { name: "Apertura · titolo e pulsante", exact: true }).click();
+  await page.getByRole("button", { name: "Aspetto" }).click();
+  await page.getByLabel("Immagine · Apertura · titolo e pulsante").selectOption({ label: "hero.png" });
+  await page.getByRole("button", { name: "Esporta progetto" }).click();
+  await page.getByRole("button", { name: "Salva progetto modificabile (.hstudio)" }).click();
+  await expect(page.getByText(
+    'Inserisci il testo alternativo per l\'immagine assegnata a "Apertura · titolo e pulsante".',
+    { exact: true },
+  )).toBeVisible();
+  await page.getByRole("button", { name: "Aspetto" }).click();
+  await page.getByLabel("Testo alternativo · Apertura · titolo e pulsante").fill("Una vista panoramica");
+  await expect(page.locator('[data-section-id="hero"] img')).toHaveAttribute("alt", "Una vista panoramica");
+
+  await page.getByRole("button", { name: "Livelli" }).click();
+  await page.getByRole("complementary", { name: "Livelli" })
+    .getByRole("button", { name: "Presentazione dell'attività", exact: true })
+    .click();
+  await page.getByRole("button", { name: "Aspetto" }).click();
+  await page.getByLabel("Immagine · Presentazione dell'attività").selectOption({ label: "hero.png" });
+  await page.getByLabel("Testo alternativo · Presentazione dell'attività").fill("La stessa immagine riutilizzata");
+  await expect(page.locator('[data-section-id="about"] img')).toHaveAttribute("alt", "La stessa immagine riutilizzata");
+  await page.getByRole("button", { name: "Risorse" }).click();
+  await expect(page.getByRole("button", { name: "Rimuovi hero.png" })).toBeDisabled();
+
+  await page.getByRole("button", { name: "Esporta progetto" }).click();
+  const staticZipPromise = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Scarica sito statico ZIP" }).click();
+  const staticZip = await staticZipPromise;
+  const staticZipPath = await staticZip.path();
+  if (!staticZipPath) throw new Error("Lo ZIP statico scaricato non è disponibile per il test.");
+  const staticFiles = unzipSync(new Uint8Array(await readFile(staticZipPath)));
+  const html = strFromU8(staticFiles["index.html"]);
+  expect(html.match(/src="hero\.png"/g)).toHaveLength(2);
+  expect(html).toContain('alt="Una vista panoramica"');
+  expect(Object.keys(staticFiles).filter((name) => name === "hero.png")).toHaveLength(1);
+  expect(Buffer.from(staticFiles["hero.png"])).toEqual(onePixelPng);
+
+  const projectPromise = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Salva progetto modificabile (.hstudio)" }).click();
+  const project = await projectPromise;
+  const projectPath = await project.path();
+  if (!projectPath) throw new Error("Il file .hstudio scaricato non è disponibile per il test.");
+  const projectFiles = unzipSync(new Uint8Array(await readFile(projectPath)));
+  const manifest = JSON.parse(strFromU8(projectFiles["manifest.json"])) as {
+    version: number;
+    images: Array<{ id: string; path: string }>;
+    visual: { sectionImages: Record<string, { assetId: string; altText: string }> };
+  };
+  expect(manifest.version).toBe(6);
+  expect(manifest.images).toHaveLength(1);
+  expect(manifest.visual.sectionImages.hero.altText).toBe("Una vista panoramica");
+  expect(manifest.visual.sectionImages.about.assetId).toBe(manifest.images[0].id);
+  expect(Buffer.from(projectFiles[manifest.images[0].path])).toEqual(onePixelPng);
+
+  await page.getByLabel("Seleziona un progetto .hstudio").setInputFiles({
+    name: project.suggestedFilename(),
+    mimeType: "application/zip",
+    buffer: await readFile(projectPath),
+  });
+  await expect(page.locator('[data-section-id="hero"] img')).toHaveAttribute("alt", "Una vista panoramica");
+  await expect(page.locator('[data-section-id="about"] img')).toHaveAttribute("alt", "La stessa immagine riutilizzata");
+});
+
+test("sanitizes hostile SVG before storing it in a project", async ({ page }) => {
+  await page.goto("/studio");
+  await page.getByRole("button", { name: "Risorse" }).click();
+  await page.getByLabel("Seleziona immagini da aggiungere alla libreria").setInputFiles({
+    name: "safe-after-import.svg",
+    mimeType: "image/svg+xml",
+    buffer: Buffer.from(
+      '<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)" viewBox="0 0 10 10"><script>alert(2)</script><foreignObject><p>unsafe</p></foreignObject><rect width="10" height="10" fill="url(https://evil.invalid/image.svg)"/></svg>',
+    ),
+  });
+  await expect(page.getByText("safe-after-import.svg", { exact: true })).toBeVisible();
+
+  await page.getByRole("button", { name: "Esporta progetto" }).click();
+  const projectPromise = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Salva progetto modificabile (.hstudio)" }).click();
+  const project = await projectPromise;
+  const projectPath = await project.path();
+  if (!projectPath) throw new Error("Il file .hstudio scaricato non è disponibile per il test.");
+  const projectFiles = unzipSync(new Uint8Array(await readFile(projectPath)));
+  const manifest = JSON.parse(strFromU8(projectFiles["manifest.json"])) as {
+    images: Array<{ path: string }>;
+  };
+  const svg = strFromU8(projectFiles[manifest.images[0].path]);
+  expect(svg).toContain("<svg");
+  expect(svg).not.toMatch(/<script|foreignObject|onload|evil\.invalid/i);
+});
+
+test("imports, saves, and reopens an image at the 20 MB resource limit", async ({ page }) => {
+  const maxSize = 20 * 1024 * 1024;
+  const image = createPngAtSize(maxSize);
+  expect(image.byteLength).toBe(maxSize);
+  await page.goto("/studio");
+  await page.getByRole("button", { name: "Risorse" }).click();
+  await page.getByLabel("Seleziona immagini da aggiungere alla libreria").setInputFiles({
+    name: "limite.png",
+    mimeType: "image/png",
+    buffer: image,
+  });
+  await expect(page.getByText("limite.png", { exact: true })).toBeVisible();
+  await expect(page.getByText("1 / 200 immagini")).toBeVisible();
+
+  await page.getByRole("button", { name: "Esporta progetto" }).click();
+  const projectPromise = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Salva progetto modificabile (.hstudio)" }).click();
+  const project = await projectPromise;
+  const projectPath = await project.path();
+  if (!projectPath) throw new Error("Il file .hstudio scaricato non è disponibile per il test.");
+  const projectFiles = unzipSync(new Uint8Array(await readFile(projectPath)));
+  const manifest = JSON.parse(strFromU8(projectFiles["manifest.json"])) as {
+    images: Array<{ path: string }>;
+  };
+  expect(projectFiles[manifest.images[0].path]).toHaveLength(maxSize);
+
+  await page.getByLabel("Seleziona un progetto .hstudio").setInputFiles({
+    name: project.suggestedFilename(),
+    mimeType: "application/zip",
+    buffer: await readFile(projectPath),
+  });
+  await page.getByRole("button", { name: "Risorse" }).click();
+  await expect(page.getByText("1 / 200 immagini")).toBeVisible();
+  await expect(page.getByText("limite.png", { exact: true })).toBeVisible();
+});
+
+test("resolves local image references in isolated code preview and static export", async ({ page }) => {
+  await page.goto("/studio");
+  await page.getByRole("button", { name: "Importa progetto" }).click();
+  await page.getByLabel("Seleziona file HTML, CSS e JavaScript del progetto").setInputFiles([
+    {
+      name: "index.html",
+      mimeType: "text/html",
+      buffer: Buffer.from('<!doctype html><html><head><link rel="stylesheet" href="styles.css"></head><body><img src="local.png" alt="Immagine locale"></body></html>'),
+    },
+    {
+      name: "styles.css",
+      mimeType: "text/css",
+      buffer: Buffer.from('body { background-image: url("local.png"); }'),
+    },
+  ]);
+  await page.getByRole("button", { name: "Risorse" }).click();
+  await page.getByLabel("Seleziona immagini da aggiungere alla libreria").setInputFiles({
+    name: "local.png",
+    mimeType: "image/png",
+    buffer: onePixelPng,
+  });
+  await page.getByRole("button", { name: "Sostituisci", exact: true }).click();
+  await page.getByLabel("Seleziona un'immagine sostitutiva").setInputFiles({
+    name: "replacement.svg",
+    mimeType: "image/svg+xml",
+    buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10" fill="#c22"/></svg>'),
+  });
+  await expect(page.getByText("local.svg", { exact: true })).toBeVisible();
+
+  const previewImage = page
+    .frameLocator('iframe[title="Anteprima isolata della landing page"]')
+    .locator("img");
+  await expect(previewImage).toHaveAttribute("src", /^blob:/);
+  await expect(previewImage).toHaveAttribute("alt", "Immagine locale");
+  await expect.poll(() => previewImage.evaluate((image) => (image as HTMLImageElement).naturalWidth))
+    .toBeGreaterThan(0);
+  await expect.poll(() => page
+    .frameLocator('iframe[title="Anteprima isolata della landing page"]')
+    .locator("body")
+    .evaluate((body) => getComputedStyle(body).backgroundImage))
+    .toContain("blob:");
+
+  await page.getByRole("button", { name: "Esporta progetto" }).click();
+  const archivePromise = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Scarica sito statico ZIP" }).click();
+  const download = await archivePromise;
+  const archivePath = await download.path();
+  if (!archivePath) throw new Error("Lo ZIP statico scaricato non è disponibile per il test.");
+  const files = unzipSync(new Uint8Array(await readFile(archivePath)));
+  expect(strFromU8(files["index.html"])).toContain('src="local.svg"');
+  expect(strFromU8(files["styles.css"])).toContain('url("local.svg")');
+  expect(Object.keys(files).filter((name) => name === "local.svg")).toHaveLength(1);
+});
+
+test("rejects duplicate image names and content with a mismatched signature", async ({ page }) => {
+  await page.goto("/studio");
+  await page.getByRole("button", { name: "Risorse" }).click();
+  await page.getByLabel("Seleziona immagini da aggiungere alla libreria").setInputFiles([
+    { name: "duplicate.png", mimeType: "image/png", buffer: onePixelPng },
+    { name: "duplicate.png", mimeType: "image/png", buffer: onePixelPng },
+  ]);
+  await expect(page.getByText(
+    'Il nome "duplicate.png" è duplicato o collide con un altro file del progetto.',
+    { exact: true },
+  )).toBeVisible();
+  await expect(page.getByRole("button", { name: "Sostituisci", exact: true })).toHaveCount(0);
+
+  await page.getByLabel("Seleziona immagini da aggiungere alla libreria").setInputFiles([
+    { name: "normalized?.png", mimeType: "image/png", buffer: onePixelPng },
+    { name: "normalized_.png", mimeType: "image/png", buffer: onePixelPng },
+  ]);
+  await expect(page.getByText(
+    'Il nome "normalized_.png" è duplicato o collide con un altro file del progetto.',
+    { exact: true },
+  )).toBeVisible();
+
+  await page.getByLabel("Seleziona immagini da aggiungere alla libreria").setInputFiles({
+    name: "invalid.png",
+    mimeType: "image/png",
+    buffer: Buffer.from("not a PNG image"),
+  });
+  await expect(page.getByText(
+    'Il contenuto di "invalid.png" non corrisponde al formato image/png.',
+    { exact: true },
+  )).toBeVisible();
+
+  await page.getByLabel("Seleziona immagini da aggiungere alla libreria").setInputFiles({
+    name: "too-large.png",
+    mimeType: "image/png",
+    buffer: Buffer.alloc(20 * 1024 * 1024 + 1),
+  });
+  await expect(page.getByText(
+    'Il file "too-large.png" supera il limite di 20 MB.',
+    { exact: true },
+  )).toBeVisible();
+
+  await page.getByLabel("Seleziona immagini da aggiungere alla libreria").setInputFiles(
+    Array.from({ length: 201 }, (_, index) => ({
+      name: `image-${index}.png`,
+      mimeType: "image/png",
+      buffer: Buffer.alloc(0),
+    })),
+  );
+  await expect(page.getByText(
+    "Il progetto può contenere al massimo 200 immagini.",
+    { exact: true },
+  )).toBeVisible();
+});
+
+test("replaces an image without changing its project references and removes unused assets", async ({ page }) => {
+  await page.goto("/studio");
+  await page.getByRole("button", { name: "Risorse" }).click();
+  await page.getByLabel("Seleziona immagini da aggiungere alla libreria").setInputFiles({
+    name: "replace-me.png",
+    mimeType: "image/png",
+    buffer: onePixelPng,
+  });
+  await page.getByRole("button", { name: "Sostituisci", exact: true }).click();
+  await page.getByLabel("Seleziona un'immagine sostitutiva").setInputFiles({
+    name: "replacement.png",
+    mimeType: "image/png",
+    buffer: onePixelPng,
+  });
+  await expect(page.getByText("Immagine \"replace-me.png\" sostituita.")).toBeVisible();
+  await expect(page.getByText("replace-me.png", { exact: true })).toBeVisible();
+
+  await page.getByRole("button", { name: "Rimuovi replace-me.png" }).click();
+  await expect(page.getByText("replace-me.png", { exact: true })).toHaveCount(0);
 });
 
 test("rejects a corrupt .hstudio file without replacing unsaved work", async ({ page }) => {

@@ -6,9 +6,11 @@ import {
   type ContentKey,
   type Device,
   type EditableCode,
+  type ImageMimeType,
   type ButtonLinkTargets,
   type EditorMode,
   type ProjectAsset,
+  type ProjectImageAsset,
   type ProjectContent,
   type SectionContent,
   type SectionAlignmentOverrides,
@@ -22,6 +24,17 @@ import {
   isSafeLinkTarget,
 } from "@/lib/studio-data";
 import {
+  getImageExtension,
+  getImageMimeType,
+  maxArchiveEntries,
+  maxImageAssetBytes,
+  maxImageAssets,
+  maxManifestBytes,
+  maxProjectArchiveBytes,
+  maxProjectBytes,
+  validateImageAsset,
+} from "@/lib/asset-policy";
+import {
   createProjectZip,
   getProjectExportFiles,
   type ProjectExportFile,
@@ -29,13 +42,9 @@ import {
 import { getHideableLayerIds } from "@/lib/layer-model";
 
 const formatName = "hstudio";
-const formatVersion = 5;
-const supportedFormatVersions = new Set([1, 2, 3, 4, formatVersion]);
+const formatVersion = 6;
+const supportedFormatVersions = new Set([1, 2, 3, 4, 5, formatVersion]);
 const manifestPath = "manifest.json";
-const maxAssetBytes = 20 * 1024 * 1024;
-const maxProjectBytes = 100 * 1024 * 1024;
-const maxManifestBytes = 1024 * 1024;
-const maxArchiveEntries = 1024;
 const contentKeys: ContentKey[] = ["title", "body", "button"];
 const activityIds = new Set(activities.map((activity) => activity.id));
 const sectionIds = new Set(Object.keys(sectionDefinitions));
@@ -48,6 +57,12 @@ const visualModes = new Set(["suggested", "blank"]);
 const codeModes = new Set<EditorMode>(["visual", "code"]);
 
 type AssetReference = { name: string; path: string };
+type ImageAssetReference = {
+  id: string;
+  name: string;
+  mimeType: ImageMimeType;
+  path: string;
+};
 type HstudioManifest = {
   format: typeof formatName;
   version: typeof formatVersion;
@@ -58,12 +73,14 @@ type HstudioManifest = {
     css: AssetReference[];
     js: AssetReference[];
   };
+  images: ImageAssetReference[];
 };
 
 export type HstudioProject = {
   mode: EditorMode;
   visual: VisualEditorState;
   code: EditableCode;
+  images: ProjectImageAsset[];
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -150,9 +167,31 @@ function validateVisualState(value: unknown, version: number): VisualEditorState
 
   const parsedSectionStyles: SectionStyleOverrides = {};
   const parsedButtonLinks: ButtonLinkTargets = {};
+  const parsedSectionImages: VisualEditorState["sectionImages"] = {};
   if (version >= 5) {
     if (!isRecord(value.sectionStyles) || !isRecord(value.buttonLinks)) {
       throw new Error("Il progetto contiene impostazioni visuali di sezione non valide.");
+    }
+
+    if (version >= 6) {
+      if (!isRecord(value.sectionImages)) {
+        throw new Error("Il progetto contiene riferimenti a immagini di sezione non validi.");
+      }
+      for (const [sectionId, imageValue] of Object.entries(value.sectionImages)) {
+        if (
+          !activeSections.has(sectionId as SectionId) ||
+          !isRecord(imageValue) ||
+          typeof imageValue.assetId !== "string" ||
+          !/^[a-zA-Z0-9-]{1,128}$/.test(imageValue.assetId) ||
+          typeof imageValue.altText !== "string"
+        ) {
+          throw new Error("Il progetto contiene riferimenti a immagini di sezione non validi.");
+        }
+        parsedSectionImages[sectionId as SectionId] = {
+          assetId: imageValue.assetId,
+          altText: imageValue.altText,
+        };
+      }
     }
 
     for (const [sectionId, styleValue] of Object.entries(value.sectionStyles)) {
@@ -224,6 +263,7 @@ function validateVisualState(value: unknown, version: number): VisualEditorState
     sectionAlignments: parsedSectionAlignments,
     sectionStyles: parsedSectionStyles,
     buttonLinks: parsedButtonLinks,
+    sectionImages: parsedSectionImages,
     content: { brand: content.brand, sections: sectionContent },
     theme: theme as Theme,
     layout,
@@ -235,6 +275,26 @@ function decodeText(data: Uint8Array, label: string) {
     return new TextDecoder("utf-8", { fatal: true }).decode(data);
   } catch (error) {
     throw new Error(`Il file "${label}" non contiene testo UTF-8 valido.`, { cause: error });
+  }
+}
+
+function assertUniqueProjectFileNames(code: EditableCode, images: ProjectImageAsset[]) {
+  const names = [
+    code.htmlName,
+    ...code.css.map((asset) => asset.name),
+    ...code.js.map((asset) => asset.name),
+    ...images.map((image) => image.name),
+  ];
+  const seen = new Set<string>();
+  for (const name of names) {
+    if (!isSafeAssetName(name)) {
+      throw new Error(`Il nome file "${name}" non è valido per il progetto.`);
+    }
+    const key = name.toLocaleLowerCase("en");
+    if (seen.has(key)) {
+      throw new Error(`Il nome file "${name}" è duplicato nel progetto.`);
+    }
+    seen.add(key);
   }
 }
 
@@ -258,6 +318,44 @@ function getAssetContent(
   return { name: reference.name, content: decodeText(data, reference.name) };
 }
 
+function getImageAssets(value: unknown, files: Record<string, Uint8Array>, version: number) {
+  if (version < 6) {
+    return [] as ProjectImageAsset[];
+  }
+  if (!Array.isArray(value) || value.length > maxImageAssets) {
+    throw new Error("Il progetto contiene troppe immagini o un elenco non valido.");
+  }
+
+  const ids = new Set<string>();
+  const names = new Set<string>();
+  return value.map((reference): ProjectImageAsset => {
+    if (
+      !isRecord(reference) ||
+      typeof reference.id !== "string" ||
+      !/^[a-zA-Z0-9-]{1,128}$/.test(reference.id) ||
+      typeof reference.name !== "string" ||
+      !isSafeAssetName(reference.name) ||
+      typeof reference.mimeType !== "string" ||
+      getImageMimeType(reference.name) !== reference.mimeType
+    ) {
+      throw new Error("Il progetto contiene una risorsa immagine non valida.");
+    }
+
+    const id = reference.id;
+    const name = reference.name;
+    const mimeType = reference.mimeType as ImageMimeType;
+    const path = `files/images/${id}.${getImageExtension(mimeType)}`;
+    if (reference.path !== path || ids.has(id) || names.has(name.toLocaleLowerCase("en"))) {
+      throw new Error("Il progetto contiene riferimenti o nomi immagine duplicati o non validi.");
+    }
+    const content = files[path];
+    if (!content) throw new Error(`L'immagine "${name}" indicata nel progetto non è presente.`);
+    ids.add(id);
+    names.add(name.toLocaleLowerCase("en"));
+    return validateImageAsset({ id, name, mimeType, content });
+  });
+}
+
 function parseManifest(value: unknown, files: Record<string, Uint8Array>): HstudioProject {
   if (
     !isRecord(value) ||
@@ -274,6 +372,13 @@ function parseManifest(value: unknown, files: Record<string, Uint8Array>): Hstud
   }
 
   const visual = validateVisualState(value.visual, value.version);
+  const images = getImageAssets(value.images, files, value.version);
+  const imageIds = new Set(images.map((image) => image.id));
+  for (const image of Object.values(visual.sectionImages)) {
+    if (!image || !imageIds.has(image.assetId) || !image.altText.trim()) {
+      throw new Error("Ogni immagine assegnata a una sezione deve esistere e avere un testo alternativo.");
+    }
+  }
   const html = getAssetContent(files, value.code.html, "HTML", "files/html/main.html");
   const css = value.code.css.map((asset, index) =>
     getAssetContent(files, asset, `CSS ${index + 1}`, `files/css/${index}.css`),
@@ -294,50 +399,79 @@ function parseManifest(value: unknown, files: Record<string, Uint8Array>): Hstud
     throw new Error("Il manifest riutilizza lo stesso percorso per più file.");
   }
 
-  const expectedPaths = new Set([manifestPath, ...references as string[]]);
+  const imagePaths = images.map((image) => `files/images/${image.id}.${getImageExtension(image.mimeType)}`);
+  const expectedPaths = new Set([manifestPath, ...references as string[], ...imagePaths]);
   if (Object.keys(files).some((path) => !expectedPaths.has(path)) || expectedPaths.size !== Object.keys(files).length) {
     throw new Error("L'archivio contiene file non dichiarati nel manifest.");
   }
 
   const code: EditableCode = { html: html.content, htmlName: html.name, css, js };
-  getProjectExportFiles(code);
+  assertUniqueProjectFileNames(code, images);
+  getProjectExportFiles(code, images);
 
   return {
     mode: value.mode as EditorMode,
     visual,
     code,
+    images,
   };
 }
 
-function createManifest(project: HstudioProject, references: HstudioManifest["code"]): HstudioManifest {
+function createManifest(
+  project: HstudioProject,
+  references: HstudioManifest["code"],
+  images: HstudioManifest["images"],
+): HstudioManifest {
   return {
     format: formatName,
     version: formatVersion,
     mode: project.mode,
     visual: project.visual,
     code: references,
+    images,
   };
 }
 
 function assertArchiveSize(files: ProjectExportFile[]) {
-  const encoder = new TextEncoder();
   let totalBytes = 0;
   for (const file of files) {
-    const size = encoder.encode(file.content).byteLength;
+    const size = typeof file.content === "string" ? new TextEncoder().encode(file.content).byteLength : file.content.byteLength;
     if (file.name === manifestPath && size > maxManifestBytes) {
       throw new Error("Il manifest supera il limite consentito.");
     }
-    if (file.name !== manifestPath && size > maxAssetBytes) {
+    if (file.name !== manifestPath && size > maxImageAssetBytes) {
       throw new Error(`Il file "${file.name}" supera il limite di 20 MB.`);
     }
     totalBytes += size;
   }
   if (totalBytes > maxProjectBytes) {
-    throw new Error("Il progetto supera il limite di 100 MB non compressi.");
+    throw new Error("Il progetto supera il limite di 150 MB non compressi.");
   }
 }
 
 export async function createHstudioArchive(project: HstudioProject) {
+  if (project.images.length > maxImageAssets) {
+    throw new Error("Il progetto supera il limite di 200 immagini.");
+  }
+  const images = project.images.map(validateImageAsset);
+  const imageIds = new Set<string>();
+  const imageNames = new Set<string>();
+  for (const image of images) {
+    const nameKey = image.name.toLocaleLowerCase("en");
+    if (imageIds.has(image.id) || imageNames.has(nameKey)) {
+      throw new Error("Il progetto contiene immagini con ID o nome duplicato.");
+    }
+    imageIds.add(image.id);
+    imageNames.add(nameKey);
+  }
+  assertUniqueProjectFileNames(project.code, images);
+  const imageAssetIds = new Set(images.map((image) => image.id));
+  for (const image of Object.values(project.visual.sectionImages)) {
+    if (!image || !imageAssetIds.has(image.assetId) || !image.altText.trim()) {
+      throw new Error("Ogni immagine assegnata a una sezione deve esistere e avere un testo alternativo.");
+    }
+  }
+
   const files: ProjectExportFile[] = [];
   const htmlPath = "files/html/main.html";
   const cssReferences = project.code.css.map((asset, index) => ({
@@ -353,6 +487,12 @@ export async function createHstudioArchive(project: HstudioProject) {
     css: cssReferences,
     js: jsReferences,
   };
+  const imageReferences = images.map((image) => ({
+    id: image.id,
+    name: image.name,
+    mimeType: image.mimeType,
+    path: `files/images/${image.id}.${getImageExtension(image.mimeType)}`,
+  }));
 
   files.push({ name: htmlPath, content: project.code.html, mimeType: "text/html;charset=utf-8" });
   files.push(...project.code.css.map((asset, index) => ({
@@ -365,16 +505,21 @@ export async function createHstudioArchive(project: HstudioProject) {
     content: asset.content,
     mimeType: "text/javascript;charset=utf-8",
   })));
+  files.push(...images.map((image, index) => ({
+    name: imageReferences[index].path,
+    content: image.content,
+    mimeType: image.mimeType,
+  })));
   files.push({
     name: manifestPath,
-    content: JSON.stringify(createManifest(project, references)),
+    content: JSON.stringify(createManifest({ ...project, images }, references, imageReferences)),
     mimeType: "application/json;charset=utf-8",
   });
   assertArchiveSize(files);
 
   const archive = await createProjectZip(files);
-  if (archive.byteLength > maxProjectBytes) {
-    throw new Error("Il progetto supera il limite di 100 MB compressi.");
+  if (archive.byteLength > maxProjectArchiveBytes) {
+    throw new Error("Il progetto supera il limite di 150 MB compressi.");
   }
   return archive;
 }
@@ -383,8 +528,8 @@ export async function readHstudioProject(file: File): Promise<HstudioProject> {
   if (!file.name.toLocaleLowerCase("en").endsWith(".hstudio")) {
     throw new Error("Seleziona un file progetto con estensione .hstudio.");
   }
-  if (file.size > maxProjectBytes) {
-    throw new Error("Il file .hstudio supera il limite di 100 MB compressi.");
+  if (file.size > maxProjectArchiveBytes) {
+    throw new Error("Il file .hstudio supera il limite di 150 MB compressi.");
   }
 
   let bytes: Uint8Array;
@@ -427,13 +572,13 @@ export async function readHstudioProject(file: File): Promise<HstudioProject> {
           archiveError = "Il manifest supera il limite consentito.";
           return false;
         }
-        if (entry.name !== manifestPath && entry.originalSize > maxAssetBytes) {
+        if (entry.name !== manifestPath && entry.originalSize > maxImageAssetBytes) {
           archiveError = `Il file "${entry.name}" supera il limite di 20 MB.`;
           return false;
         }
         totalBytes += entry.originalSize;
         if (totalBytes > maxProjectBytes) {
-          archiveError = "Il progetto supera il limite di 100 MB non compressi.";
+          archiveError = "Il progetto supera il limite di 150 MB non compressi.";
           return false;
         }
         return true;

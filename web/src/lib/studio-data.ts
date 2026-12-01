@@ -67,6 +67,16 @@ export type SectionStyleOverrides = Partial<
   Record<SectionId, { background?: SectionBackground; spacing?: SectionSpacing }>
 >;
 export type ButtonLinkTargets = Partial<Record<SectionId, string>>;
+export type ImageMimeType = "image/png" | "image/jpeg" | "image/webp" | "image/gif" | "image/svg+xml";
+export type ProjectImageAsset = {
+  id: string;
+  name: string;
+  mimeType: ImageMimeType;
+  content: Uint8Array;
+};
+export type PreviewImageAsset = ProjectImageAsset & { previewUrl: string };
+export type SectionImage = { assetId: string; altText: string };
+export type SectionImages = Partial<Record<SectionId, SectionImage>>;
 export type Theme = "navy" | "olive" | "plum";
 export type Layout = "spacious" | "compact";
 export type Device = "desktop" | "tablet" | "phone";
@@ -78,6 +88,7 @@ export type VisualEditorState = {
   sectionAlignments: SectionAlignmentOverrides;
   sectionStyles: SectionStyleOverrides;
   buttonLinks: ButtonLinkTargets;
+  sectionImages: SectionImages;
   content: ProjectContent;
   theme: Theme;
   layout: Layout;

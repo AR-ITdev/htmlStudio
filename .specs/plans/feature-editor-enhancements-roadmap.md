@@ -81,4 +81,4 @@ Le issue #11 e #13 possono essere rivalutate come lavoro parallelo dopo #10 e #1
 
 ## Stato
 
-Roadmap approvata dall'utente il 2026-12-01; fase #9 implementata nel PR #15; #16 e #11 implementate localmente. Limiti, conteggio asset e uso di DOMPurify per #12 approvati il 2026-12-01; implementazione in corso.
+Roadmap approvata dall'utente il 2026-12-01; fase #9 implementata nel PR #15; #16, #11 e #12 implementate localmente. Limiti, conteggio asset e uso di DOMPurify per #12 approvati il 2026-12-01; resta da misurare il picco di memoria su un progetto al limite complessivo.
