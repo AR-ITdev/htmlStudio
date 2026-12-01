@@ -18,4 +18,12 @@ Applicazione web con selezione del punto di partenza, definizione delle sezioni,
 
 ## Status
 
-[ ] Non iniziata
+[x] Completata
+
+Completata il: 2026-12-01
+
+Note: Implementate le route `/` e `/studio`, l'editor guidato e l'anteprima isolata; importazione ed esportazione restano fuori ambito per questa feature.
+
+## Issue
+
+[#3 — Implementare l'editor web guidato](https://github.com/AR-ITdev/htmlStudio/issues/3)

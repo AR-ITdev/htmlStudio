@@ -1,0 +1,119 @@
+import {
+  sectionDefinitions,
+  type EditableCode,
+  type Layout,
+  type ProjectContent,
+  type SectionId,
+  type Theme,
+} from "@/lib/studio-data";
+
+type PreviewInput = {
+  activity: string;
+  content: ProjectContent;
+  layout: Layout;
+  sections: SectionId[];
+  theme: Theme;
+};
+
+const previewCsp =
+  "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'none'; font-src 'none'; connect-src 'none'; media-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'";
+
+const themeColors: Record<Theme, { ink: string; accent: string; paper: string }> = {
+  navy: { ink: "#24465b", accent: "#f2c94c", paper: "#fbfaf6" },
+  olive: { ink: "#48533e", accent: "#c2aa68", paper: "#f4f0e2" },
+  plum: { ink: "#55404e", accent: "#c7a2a3", paper: "#f6f0ed" },
+};
+
+function escapeHtml(value: string) {
+  return value.replace(/[&<>"']/g, (character) => {
+    const entities: Record<string, string> = {
+      "&": "&amp;",
+      "<": "&lt;",
+      ">": "&gt;",
+      '"': "&quot;",
+      "'": "&#39;",
+    };
+    return entities[character];
+  });
+}
+
+function createPageMarkup({ activity, content, layout, sections, theme }: PreviewInput) {
+  const colors = themeColors[theme];
+  const brand = content.brand.trim() || "Il nome della tua attività";
+  const sectionMarkup = sections
+    .map((sectionId) => {
+      const definition = sectionDefinitions[sectionId];
+      const values = content.sections[sectionId] ?? {};
+      const isHero = sectionId === "hero";
+      const title = values.title?.trim() || (isHero ? "Il titolo della tua landing page" : "Titolo della sezione");
+      const body = values.body?.trim() || "Aggiungi qui le informazioni che vuoi condividere.";
+      const button = values.button?.trim() || "Il tuo pulsante";
+      const className = isHero ? "preview-section preview-hero" : "preview-section";
+      const kicker = isHero ? activity || "La tua attività" : definition.label;
+      const titleClass = values.title?.trim() ? "" : "preview-placeholder";
+      const bodyClass = values.body?.trim() ? "" : "preview-placeholder";
+
+      return `<section class="${className}"><span class="preview-section-kicker">${escapeHtml(kicker)}</span><h2 class="${titleClass}">${escapeHtml(title)}</h2>${definition.fields.some((field) => field === "body") ? `<p class="${bodyClass}">${escapeHtml(body)}</p>` : ""}${definition.fields.some((field) => field === "button") ? `<button type="button">${escapeHtml(button)}</button>` : ""}</section>`;
+    })
+    .join("");
+
+  return {
+    brand,
+    colors,
+    markup: `<header class="preview-site-header"><strong>${escapeHtml(brand)}</strong><nav aria-label="Menu della pagina"><span>La tua pagina</span><span>Contatti</span></nav></header><main class="preview-content">${sectionMarkup || '<section class="preview-section preview-empty"><h2>La tua pagina è pronta a prendere forma</h2><p>Aggiungi una sezione per iniziare a costruire l’anteprima.</p></section>'}</main><footer class="preview-site-footer"><strong>${escapeHtml(brand)}</strong><span>Creato con Landing Builder</span></footer>`,
+    spacing: layout === "compact" ? "12px" : "20px",
+  };
+}
+
+function pageCss(input: PreviewInput) {
+  const page = createPageMarkup(input);
+  return `:root{--preview-ink:${page.colors.ink};--preview-accent:${page.colors.accent};--preview-paper:${page.colors.paper};--preview-gap:${page.spacing}}*{box-sizing:border-box}html{font-family:Arial,Helvetica,sans-serif}body{margin:0;color:#263d4a;background:var(--preview-paper);line-height:1.55}.preview-site-header,.preview-site-footer{display:flex;min-height:52px;align-items:center;justify-content:space-between;gap:12px;padding:12px 22px;border-bottom:1px solid rgba(36,70,91,.12)}.preview-site-header strong,.preview-site-footer strong{overflow:hidden;color:var(--preview-ink);font-family:Georgia,serif;font-size:14px;text-overflow:ellipsis;white-space:nowrap}.preview-site-header nav{display:flex;gap:16px;color:#78838a;font-size:11px}.preview-content{display:grid;gap:var(--preview-gap);padding:20px}.preview-section{padding:24px;border:1px solid rgba(36,70,91,.11);background:rgba(255,255,255,.55)}.preview-hero{display:flex;min-height:250px;flex-direction:column;align-items:flex-start;justify-content:center;padding:36px;background:var(--preview-ink);color:#fff}.preview-section-kicker{display:block;color:#94772e;font-size:10px;font-weight:800;letter-spacing:.12em;text-transform:uppercase}.preview-hero .preview-section-kicker{color:var(--preview-accent)}.preview-section h2{max-width:90%;margin:8px 0 0;color:var(--preview-ink);font-family:Georgia,serif;font-size:clamp(22px,4vw,36px);font-weight:500;letter-spacing:-.04em;line-height:1.1}.preview-hero h2{color:#fff;font-size:clamp(30px,5vw,48px)}.preview-section p{max-width:540px;margin:10px 0 0;color:#73818a;font-size:14px;line-height:1.7;white-space:pre-wrap}.preview-hero p{color:#d4dbe0}.preview-section button{min-height:38px;margin-top:16px;padding:0 16px;border:0;color:#192f40;background:var(--preview-accent);font-size:12px;font-weight:750}.preview-placeholder{color:#9aa2a6!important;font-style:italic}.preview-site-footer{border-top:1px solid rgba(36,70,91,.12);border-bottom:0;color:#8b969a;font-size:10px}.preview-site-footer strong{font-family:Arial,Helvetica,sans-serif;font-size:10px}.preview-empty{min-height:250px}.preview-empty p{color:#73818a}@media(max-width:520px){.preview-site-header,.preview-site-footer{padding-inline:13px}.preview-site-header nav{gap:8px;font-size:9px}.preview-content{padding:12px}.preview-section{padding:16px}.preview-hero{min-height:200px;padding:20px}.preview-section h2{font-size:24px}.preview-hero h2{font-size:30px}}`;
+}
+
+function ensureDocument(html: string) {
+  let document = html.trim();
+  if (!/<html\b/i.test(document)) {
+    document = `<!doctype html><html lang="it"><head></head><body>${document}</body></html>`;
+  }
+  if (!/<head\b/i.test(document)) {
+    document = document.replace(/<html\b[^>]*>/i, "$&<head></head>");
+  }
+  if (!/<body\b/i.test(document)) {
+    document = document.replace(/<\/head>/i, "</head><body>").replace(/<\/html>/i, "</body></html>");
+  }
+  return document;
+}
+
+function addPreviewPolicy(html: string, css: string, js: string) {
+  const document = ensureDocument(html);
+  const headContent = `<meta http-equiv="Content-Security-Policy" content="${previewCsp}"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style>`;
+  const withHead = document.replace(/<head\b[^>]*>/i, (head) => `${head}${headContent}`);
+  return js.trim()
+    ? withHead.replace(/<\/body>/i, `<script>${js}</script></body>`)
+    : withHead;
+}
+
+export function createEditableCode(input: PreviewInput): EditableCode {
+  const page = createPageMarkup(input);
+  const html = `<!doctype html>
+<html lang="it">
+  <head>
+    <meta charset="utf-8">
+    <title>${escapeHtml(page.brand)}</title>
+  </head>
+  <body>
+    ${page.markup}
+  </body>
+</html>`;
+
+  return { html, css: pageCss(input), js: "" };
+}
+
+export function createVisualPreviewDocument(input: PreviewInput) {
+  const code = createEditableCode(input);
+  return addPreviewPolicy(code.html, code.css, "");
+}
+
+export function createCodePreviewDocument(code: EditableCode) {
+  return addPreviewPolicy(code.html, code.css, code.js);
+}
