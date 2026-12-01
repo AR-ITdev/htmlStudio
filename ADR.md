@@ -69,9 +69,10 @@ Il workspace visuale permette di esportare il sito come HTML/CSS/JavaScript e ZI
 1. Il progetto modificabile viene salvato e riaperto esplicitamente tramite un archivio locale `.hstudio`, distinto dallo ZIP del sito esportato.
 2. L'archivio contiene un manifest JSON e le risorse locali del progetto; il manifest è versionato. Schema e regole di compatibilità saranno definiti nella issue #10.
 3. Apertura, modifica e salvataggio restano nel browser. Non sono introdotti cloud, backend o autosalvataggio nel browser.
-4. Le immagini supportate sono PNG, JPEG, WebP e GIF. SVG è ammesso solo dopo sanitizzazione.
-5. I limiti approvati sono 20 MB per risorsa e 100 MB per progetto. Il calcolo delle dimensioni compresse/decompresse deve essere specificato prima dell'implementazione.
-6. La preview continua a non caricare risorse esterne e a trattare gli input importati come non attendibili.
+4. Le immagini supportate sono PNG, JPEG, WebP e GIF. SVG è ammesso solo dopo sanitizzazione con DOMPurify; l'input non sanificato non viene conservato, mostrato o esportato.
+5. Ogni risorsa può occupare al massimo 20 MB non compressi; il progetto può occupare al massimo 150 MB non compressi e l'archivio `.hstudio` al massimo 150 MB compressi. Sono ammesse al massimo 200 immagini per progetto.
+6. La decodifica ZIP e la preview restano locali. Il limite complessivo non compresso riduce i picchi di memoria; la stima principale in apertura è di circa 300 MB tra archivio compresso e dati estratti, oltre al browser e alla preview.
+7. La preview continua a non caricare risorse esterne e a trattare gli input importati come non attendibili.
 
 ## Alternative considerate
 
@@ -82,7 +83,8 @@ Il workspace visuale permette di esportare il sito come HTML/CSS/JavaScript e ZI
 
 ## Conseguenze
 
-- La issue #10 deve definire manifest, versione, percorsi interni e validazione del pacchetto.
-- La gestione degli asset deve applicare i limiti di dimensione e includere test per input corrotti, riferimenti esterni e SVG non sicuri.
+- La issue #10 definisce manifest, versione, percorsi interni e validazione del pacchetto; la issue #12 estende il formato per conservare gli asset locali.
+- La gestione degli asset applica i limiti approvati e include test per input corrotti, collisioni, riferimenti esterni e SVG non sicuri.
+- DOMPurify è approvato come dipendenza client-side per la sanitizzazione SVG; le risorse esterne continuano a non essere caricate nella preview.
 - Lo ZIP statico di esportazione e il pacchetto `.hstudio` restano flussi distinti.
 - Le funzioni approvate sono suddivise nella roadmap in `.specs/plans/feature-editor-enhancements-roadmap.md`.

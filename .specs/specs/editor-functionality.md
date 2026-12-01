@@ -89,18 +89,18 @@ La CI verifica i canali installati di Chrome ed Edge e le build Playwright di Fi
 
 Nessuna decisione aperta per il perimetro attualmente implementato.
 
-## Evoluzione approvata, non ancora implementata
+## Evoluzione approvata e stato
 
-Le seguenti funzioni sono approvate per fasi successive e non fanno ancora parte del comportamento disponibile:
+Le funzioni seguenti sono approvate e tracciate nella roadmap:
 
-- livelli responsive con modifica singola e multi-selezione; le modifiche bulk riguardano solo proprietà visuali condivisibili e non sostituiscono i contenuti unici;
-- controlli contestuali per link, immagini, sfondi e spaziatura;
+- livelli responsive con modifica singola e multi-selezione; le modifiche bulk riguardano solo proprietà visuali condivisibili e non sostituiscono i contenuti unici (implementati in #16);
+- controlli contestuali per link, sfondi e spaziatura (implementati in #11); i controlli immagini si integrano con la libreria #12;
 - salvataggio e apertura espliciti del progetto editor in formato `.hstudio`;
-- libreria di immagini e risorse locali;
+- libreria di immagini e risorse locali (issue #12 in corso);
 - sezioni e template riutilizzabili;
 - verifiche SEO e accessibilità non bloccanti prima dell'esportazione.
 
-Il pacchetto `.hstudio` sarà un archivio ZIP locale con manifest JSON e risorse, distinto dallo ZIP statico del sito. Sono approvati PNG, JPEG, WebP e GIF; SVG sarà accettato solo dopo sanitizzazione. I limiti sono 20 MB per risorsa e 100 MB per progetto. Non sono introdotti autosalvataggio nel browser, cloud o backend.
+Il pacchetto `.hstudio` è un archivio ZIP locale con manifest JSON e risorse, distinto dallo ZIP statico del sito. Sono supportati PNG, JPEG, WebP e GIF; SVG sarà accettato solo dopo sanitizzazione con DOMPurify. I limiti approvati per #12 sono 20 MB per risorsa non compressa, 150 MB totali non compressi, 150 MB per l'archivio compresso e massimo 200 immagini per progetto. La stima del picco principale durante l'apertura è circa 300 MB, oltre al browser e alla preview. Non sono introdotti autosalvataggio nel browser, cloud o backend.
 
 Fino al completamento delle relative issue, i limiti e i criteri di accettazione descritti sopra restano quelli della versione corrente. La roadmap è in [feature-editor-enhancements-roadmap.md](../plans/feature-editor-enhancements-roadmap.md); la decisione sul formato è registrata in [ADR-002](../../ADR.md#adr-002--file-progetto-locale-hstudio).
 

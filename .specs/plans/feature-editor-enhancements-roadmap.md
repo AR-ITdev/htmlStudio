@@ -7,8 +7,9 @@ Estendere il workspace visuale con cronologia, modifica delle proprietà, gestio
 ## Decisioni approvate
 
 - Il progetto dell'editor si salva e si riapre esplicitamente come `.hstudio`: un archivio ZIP con manifest JSON e risorse, distinto dallo ZIP statico del sito.
-- Immagini supportate: PNG, JPEG, WebP e GIF; SVG solo dopo sanitizzazione.
-- Limiti: 20 MB per risorsa e 100 MB per progetto. Il criterio compresso/decompresso è da definire nella fase del formato.
+- Immagini supportate: PNG, JPEG, WebP e GIF; SVG solo dopo sanitizzazione con DOMPurify.
+- Limiti: 20 MB per risorsa non compressa, 150 MB totali non compressi e 150 MB per l'archivio compresso; massimo 200 immagini per progetto.
+- Prestazioni: l'apertura può richiedere circa 300 MB per archivio compresso e dati estratti, oltre al browser e alla preview; i limiti e i test devono preservare l'elaborazione locale.
 - Nessun autosalvataggio nel browser, cloud o backend; i file restano locali.
 - L'anteprima non carica risorse esterne e continua a trattare i file importati come non attendibili.
 
@@ -38,11 +39,15 @@ Issue [#11 — Controlli visuali per link e sezioni](https://github.com/AR-ITdev
 
 Modificare dal canvas destinazioni dei link, sfondi e spaziatura usando la selezione e i livelli della fase 3; mantenere testo e nome accessibile modificabili direttamente. Le immagini saranno collegate tramite la libreria asset della fase 5. Dipende da #10 e #16.
 
+Implementata localmente nel commit `3bec4b1`; testata su Chrome, Edge, Firefox e WebKit.
+
 ### 5. Libreria di immagini e risorse
 
 Issue [#12 — Immagini e risorse locali](https://github.com/AR-ITdev/htmlStudio/issues/12). Dipende dal formato #10 e si integra con i controlli visuali #11.
 
 Importare, sostituire e riutilizzare risorse locali; conservare file e riferimenti nel `.hstudio` e includerli nell'export statico. Validare formati, collisioni e dimensioni; sanitizzare SVG prima dell'uso.
+
+Piano dettagliato in [feature-immagini-risorse-locali.md](./feature-immagini-risorse-locali.md).
 
 ### 6. Sezioni e template riutilizzabili
 
@@ -70,10 +75,10 @@ Le issue #11 e #13 possono essere rivalutate come lavoro parallelo dopo #10 e #1
 
 - Struttura e versionamento del manifest `.hstudio`, gestione delle versioni future e dei file corrotti.
 - Applicazione dei limiti ai byte compressi, ai dati estratti o a entrambi.
-- Politica e test di sanitizzazione SVG, inclusi script, handler e riferimenti esterni.
+- Configurazione e test della sanitizzazione SVG con DOMPurify, inclusi script, handler e riferimenti esterni.
 - Modello degli elementi e regole responsive; proprietà ammesse nel bulk e rappresentazione dei valori misti.
 - Modalità di creazione, aggiornamento e riuso dei template personalizzati.
 
 ## Stato
 
-Roadmap approvata dall'utente il 2026-12-01; fase #9 implementata nel PR #15; fase #16 aggiunta per livelli responsive e modifica singola/bulk.
+Roadmap approvata dall'utente il 2026-12-01; fase #9 implementata nel PR #15; #16 e #11 implementate localmente. Limiti, conteggio asset e uso di DOMPurify per #12 approvati il 2026-12-01; implementazione in corso.
