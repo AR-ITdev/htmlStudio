@@ -45,6 +45,9 @@ La modalità avanzata consente di lavorare direttamente con HTML, CSS e JavaScri
 ## Anteprima e codice importato
 
 - L'anteprima riflette le modifiche visuali e permette di selezionare desktop, tablet o telefono.
+- I testi visuali (nome dell'attività, titoli, descrizioni e pulsanti) si modificano direttamente nell'anteprima; non richiedono campi di input separati.
+- Toolbar compatte a icone e menu contestuali espongono le azioni dell'editor senza sostituire il canvas con una scheda dedicata ai comandi.
+- Le sezioni si possono riordinare tramite drag-and-drop e comandi accessibili da tastiera; il menu contestuale offre le azioni pertinenti alla selezione.
 - La modalità codice avanzata aggiorna l'anteprima e l'esportazione; il passaggio al visual editor non deve causare perdita silenziosa di modifiche non convertibili.
 - JavaScript importato non viene eseguito nell'anteprima; il codice esportato conserva il comportamento originale.
 - L'anteprima blocca le richieste di rete originate dal progetto e disattiva i trigger di navigazione HTML.

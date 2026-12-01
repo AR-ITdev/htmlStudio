@@ -1,12 +1,22 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type ClipboardEvent,
+  type DragEvent,
+  type FocusEvent,
+  type KeyboardEvent,
+  type MouseEvent,
+} from "react";
 import {
   activities,
   activityHints,
   fieldHints,
-  fieldLabels,
   sectionDefinitions,
   suggestedSections,
   type ActivityId,
@@ -21,7 +31,6 @@ import {
 import {
   createCodePreviewDocument,
   createEditableCode,
-  createVisualPreviewDocument,
 } from "@/lib/preview-document";
 import {
   createProjectZip,
@@ -29,24 +38,31 @@ import {
   importProjectFiles,
   type ProjectExportFile,
 } from "@/lib/project-files";
+import styles from "./StudioApp.module.css";
 
-type Step = 1 | 2 | 3 | 4 | 5;
+type Panel = "activity" | "structure" | "appearance" | "code" | "export";
 type StartMode = "suggested" | "blank";
+type IconName =
+  | "activity"
+  | "sections"
+  | "appearance"
+  | "code"
+  | "import"
+  | "export"
+  | "close"
+  | "add"
+  | "desktop"
+  | "tablet"
+  | "phone"
+  | "up"
+  | "down"
+  | "remove"
+  | "grip";
 
-const steps: Step[] = [1, 2, 3, 4, 5];
-
-const stepCopy: Record<Step, { kicker: string; heading: string; label: string }> = {
-  1: { kicker: "PASSAGGIO 01 DI 05", heading: "Da dove partiamo?", label: "Attività" },
-  2: { kicker: "PASSAGGIO 02 DI 05", heading: "Definiamo lo scheletro", label: "Struttura" },
-  3: { kicker: "PASSAGGIO 03 DI 05", heading: "I tuoi contenuti", label: "Contenuti" },
-  4: { kicker: "PASSAGGIO 04 DI 05", heading: "Personalizza l'aspetto", label: "Aspetto" },
-  5: { kicker: "PASSAGGIO 05 DI 05", heading: "Controlla la pagina", label: "Anteprima" },
-};
-
-const themes: { id: Theme; label: string; accessibleLabel: string }[] = [
-  { id: "navy", label: "Blu & oro", accessibleLabel: "Seleziona palette blu e oro" },
-  { id: "olive", label: "Oliva", accessibleLabel: "Seleziona palette verde oliva" },
-  { id: "plum", label: "Prugna", accessibleLabel: "Seleziona palette prugna" },
+const themes: { id: Theme; label: string; colors: string[]; accessibleLabel: string }[] = [
+  { id: "navy", label: "Blu e oro", colors: ["#24465b", "#f2c94c", "#fbfaf6"], accessibleLabel: "Seleziona palette blu e oro" },
+  { id: "olive", label: "Oliva", colors: ["#48533e", "#c2aa68", "#f4f0e2"], accessibleLabel: "Seleziona palette oliva" },
+  { id: "plum", label: "Prugna", colors: ["#55404e", "#c7a2a3", "#f6f0ed"], accessibleLabel: "Seleziona palette prugna" },
 ];
 
 const layouts: { id: Layout; label: string; description: string }[] = [
@@ -54,26 +70,182 @@ const layouts: { id: Layout; label: string; description: string }[] = [
   { id: "compact", label: "Compatta", description: "Contenuti più vicini" },
 ];
 
-const devices: { id: Device; label: string; caption: string }[] = [
-  { id: "desktop", label: "Desktop", caption: "desktop" },
-  { id: "tablet", label: "Tablet", caption: "tablet" },
-  { id: "phone", label: "Telefono", caption: "telefono" },
+const devices: { id: Device; label: string; icon: IconName }[] = [
+  { id: "desktop", label: "Desktop", icon: "desktop" },
+  { id: "tablet", label: "Tablet", icon: "tablet" },
+  { id: "phone", label: "Telefono", icon: "phone" },
 ];
 
-const extraSections: SectionId[] = ["gallery", "testimonials", "faq", "hours", "portfolio"];
+const allSections = Object.keys(sectionDefinitions) as SectionId[];
+const sectionDragType = "application/x-landing-builder-section";
+
+const panelTitles: Record<Panel, string> = {
+  activity: "Attività",
+  structure: "Struttura",
+  appearance: "Aspetto",
+  code: "Modalità codice",
+  export: "Esporta progetto",
+};
+
+function Icon({ name }: { name: IconName }) {
+  switch (name) {
+    case "activity":
+      return <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1" /><rect x="14" y="3" width="7" height="7" rx="1" /><rect x="3" y="14" width="7" height="7" rx="1" /><rect x="14" y="14" width="7" height="7" rx="1" /></svg>;
+    case "sections":
+      return <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5h11M9 12h11M9 19h11" /><circle cx="4" cy="5" r="1" /><circle cx="4" cy="12" r="1" /><circle cx="4" cy="19" r="1" /></svg>;
+    case "appearance":
+      return <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18h1.4a2 2 0 0 0 1.4-3.4 1.8 1.8 0 0 1 1.3-3.1H18a3 3 0 0 0 3-3c0-4.7-4-8.5-9-8.5Z" /><circle cx="7.5" cy="10" r="1" /><circle cx="11" cy="6.8" r="1" /><circle cx="16" cy="8" r="1" /></svg>;
+    case "code":
+      return <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 7-5 5 5 5M16 7l5 5-5 5M14 4l-4 16" /></svg>;
+    case "import":
+      return <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3m-5 5 5-5 5 5M4 15v5h16v-5" /></svg>;
+    case "export":
+      return <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4" /></svg>;
+    case "close":
+      return <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>;
+    case "add":
+      return <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>;
+    case "desktop":
+      return <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="1" /><path d="M8 21h8m-4-4v4" /></svg>;
+    case "tablet":
+      return <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="2.5" width="14" height="19" rx="2" /><path d="M11 18.5h2" /></svg>;
+    case "phone":
+      return <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="2" width="10" height="20" rx="2" /><path d="M11 18.5h2" /></svg>;
+    case "up":
+      return <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 14 6-6 6 6" /></svg>;
+    case "down":
+      return <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 10 6 6 6-6" /></svg>;
+    case "remove":
+      return <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6m4-6v6M6 7l1 14h10l1-14M9 7V4h6v3" /></svg>;
+    case "grip":
+      return <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="5" r="1" /><circle cx="16" cy="5" r="1" /><circle cx="8" cy="12" r="1" /><circle cx="16" cy="12" r="1" /><circle cx="8" cy="19" r="1" /><circle cx="16" cy="19" r="1" /></svg>;
+  }
+}
+
+function IconButton({
+  name,
+  label,
+  onClick,
+  pressed,
+  disabled = false,
+  className,
+}: {
+  name: IconName;
+  label: string;
+  onClick: () => void;
+  pressed?: boolean;
+  disabled?: boolean;
+  className?: string;
+}) {
+  return (
+    <button
+      className={`${styles.iconButton}${className ? ` ${className}` : ""}`}
+      type="button"
+      aria-label={label}
+      aria-pressed={pressed}
+      title={label}
+      disabled={disabled}
+      onClick={onClick}
+    >
+      <Icon name={name} />
+    </button>
+  );
+}
+
+function InlineText({
+  value,
+  placeholder,
+  label,
+  className,
+  multiline = false,
+  onCommit,
+}: {
+  value: string;
+  placeholder: string;
+  label: string;
+  className?: string;
+  multiline?: boolean;
+  onCommit: (value: string) => void;
+}) {
+  function selectPlaceholder(element: HTMLSpanElement) {
+    if (value || element.textContent !== placeholder) return;
+    const selection = window.getSelection();
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+  }
+
+  function handleMouseDown(event: MouseEvent<HTMLSpanElement>) {
+    const element = event.currentTarget;
+    if (value || element.textContent !== placeholder) return;
+    event.preventDefault();
+    element.focus();
+    selectPlaceholder(element);
+  }
+
+  function commit(event: FocusEvent<HTMLSpanElement>) {
+    const text = event.currentTarget.innerText.replace(/\r\n/g, "\n").trimEnd();
+    onCommit(text === placeholder ? "" : text);
+  }
+
+  function handleKeyDown(event: KeyboardEvent<HTMLSpanElement>) {
+    if (event.key === "Escape") {
+      event.currentTarget.textContent = value || placeholder;
+      event.currentTarget.blur();
+    } else if (event.key === "Enter" && !multiline) {
+      event.preventDefault();
+      event.currentTarget.blur();
+    }
+  }
+
+  function pastePlainText(event: ClipboardEvent<HTMLSpanElement>) {
+    event.preventDefault();
+    const text = event.clipboardData.getData("text/plain");
+    const selection = window.getSelection();
+    if (!selection?.rangeCount) return;
+
+    const range = selection.getRangeAt(0);
+    if (!event.currentTarget.contains(range.commonAncestorContainer)) return;
+    range.deleteContents();
+    const textNode = document.createTextNode(text);
+    range.insertNode(textNode);
+    range.setStartAfter(textNode);
+    range.collapse(true);
+    selection.removeAllRanges();
+    selection.addRange(range);
+  }
+
+  return (
+    <span
+      className={`${styles.inlineText}${!value ? ` ${styles.inlinePlaceholder}` : ""}${className ? ` ${className}` : ""}`}
+      contentEditable="true"
+      suppressContentEditableWarning
+      role="textbox"
+      aria-label={label}
+      aria-multiline={multiline}
+      onFocus={(event) => selectPlaceholder(event.currentTarget)}
+      onMouseDown={handleMouseDown}
+      onClick={(event) => selectPlaceholder(event.currentTarget)}
+      onBlur={commit}
+      onKeyDown={handleKeyDown}
+      onPaste={pastePlainText}
+    >
+      {value || placeholder}
+    </span>
+  );
+}
 
 function getSectionValues(content: ProjectContent, sectionId: SectionId) {
   return content.sections[sectionId] ?? {};
 }
 
 export function StudioApp() {
-  const [step, setStep] = useState<Step>(1);
-  const [maxStep, setMaxStep] = useState<Step>(1);
   const [activity, setActivity] = useState<ActivityId | "">("");
   const [search, setSearch] = useState("");
+  const [activePanel, setActivePanel] = useState<Panel | null>(null);
   const [startMode, setStartMode] = useState<StartMode>("suggested");
   const [sections, setSections] = useState<SectionId[]>([...suggestedSections]);
-  const [sectionToAdd, setSectionToAdd] = useState<SectionId | "">("");
   const [content, setContent] = useState<ProjectContent>({ brand: "", sections: {} });
   const [theme, setTheme] = useState<Theme>("navy");
   const [layout, setLayout] = useState<Layout>("spacious");
@@ -86,60 +258,65 @@ export function StudioApp() {
     js: [],
   });
   const [codeDirty, setCodeDirty] = useState(false);
-  const [pendingStep, setPendingStep] = useState<Step | null>(null);
-  const [activityMessage, setActivityMessage] = useState("");
-  const [structureMessage, setStructureMessage] = useState("");
+  const [pendingCodeExit, setPendingCodeExit] = useState(false);
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
   const [importWarnings, setImportWarnings] = useState<string[]>([]);
   const [importError, setImportError] = useState("");
   const [fileMessage, setFileMessage] = useState("");
+  const [structureMessage, setStructureMessage] = useState("");
   const [isImporting, setIsImporting] = useState(false);
   const [isExportingZip, setIsExportingZip] = useState(false);
+  const [isFileDrag, setIsFileDrag] = useState(false);
+  const [draggedSection, setDraggedSection] = useState<SectionId | null>(null);
+  const [contextMenu, setContextMenu] = useState<{
+    x: number;
+    y: number;
+    sectionId: SectionId | null;
+  } | null>(null);
   const importInputRef = useRef<HTMLInputElement>(null);
-  const headingRef = useRef<HTMLHeadingElement>(null);
+  const contextMenuRef = useRef<HTMLDivElement>(null);
 
   const selectedActivity = activities.find((item) => item.id === activity);
   const filteredActivities = useMemo(() => {
     const query = search.trim().toLocaleLowerCase("it");
     return activities.filter((item) => item.label.toLocaleLowerCase("it").includes(query));
   }, [search]);
-
-  const visualPreview = useMemo(
-    () =>
-      createVisualPreviewDocument({
-        activity: selectedActivity?.label ?? "",
-        content,
-        layout,
-        sections,
-        theme,
-      }),
-    [content, layout, sections, selectedActivity?.label, theme],
-  );
-  const codePreview = useMemo(
-    () => createCodePreviewDocument(draftCode),
-    [draftCode],
-  );
+  const codePreview = useMemo(() => createCodePreviewDocument(draftCode), [draftCode]);
   const exportFiles = useMemo(
-    () => getProjectExportFiles(
-      codeMode
-        ? draftCode
-        : createEditableCode({
-            activity: selectedActivity?.label ?? "",
-            content,
-            layout,
-            sections,
-            theme,
-          }),
-    ),
+    () =>
+      getProjectExportFiles(
+        codeMode
+          ? draftCode
+          : createEditableCode({
+              activity: selectedActivity?.label ?? "",
+              content,
+              layout,
+              sections,
+              theme,
+            }),
+      ),
     [codeMode, content, draftCode, layout, sections, selectedActivity?.label, theme],
   );
-  const previewDocument = codeMode ? codePreview : visualPreview;
   const previewWidth =
-    device === "desktop" ? "100%" : device === "tablet" ? "min(100%, 420px)" : "min(100%, 230px)";
+    device === "desktop" ? "min(100%, 980px)" : device === "tablet" ? "min(100%, 720px)" : "min(100%, 390px)";
 
   useEffect(() => {
-    headingRef.current?.focus({ preventScroll: true });
-  }, [step]);
+    if (!contextMenu) return;
+
+    contextMenuRef.current?.querySelector<HTMLButtonElement>("button")?.focus();
+    const closeOnEscape = (event: globalThis.KeyboardEvent) => {
+      if (event.key === "Escape") setContextMenu(null);
+    };
+    const closeOnOutsideClick = (event: PointerEvent) => {
+      if (!contextMenuRef.current?.contains(event.target as Node)) setContextMenu(null);
+    };
+    window.addEventListener("keydown", closeOnEscape);
+    window.addEventListener("pointerdown", closeOnOutsideClick);
+    return () => {
+      window.removeEventListener("keydown", closeOnEscape);
+      window.removeEventListener("pointerdown", closeOnOutsideClick);
+    };
+  }, [contextMenu]);
 
   useEffect(() => {
     if (!hasUnsavedChanges) return;
@@ -157,6 +334,11 @@ export function StudioApp() {
     setHasUnsavedChanges(true);
     setFileMessage("");
     setImportError("");
+  }
+
+  function updateBrand(value: string) {
+    setContent((current) => ({ ...current, brand: value }));
+    markUnsaved();
   }
 
   function updateSectionContent(sectionId: SectionId, key: ContentKey, value: string) {
@@ -183,59 +365,13 @@ export function StudioApp() {
     });
   }
 
-  function leaveCodeMode(targetStep: Step) {
-    if (codeDirty) {
-      setPendingStep(targetStep);
-      return;
-    }
-
-    setCodeMode(false);
-    if (targetStep !== step) setStep(targetStep);
-  }
-
-  function goToStep(targetStep: Step) {
-    if (targetStep > maxStep) return;
-    if (codeMode && targetStep === 5) {
-      setStep(targetStep);
-      return;
-    }
-    if (codeMode && targetStep !== 4) {
-      leaveCodeMode(targetStep);
-      return;
-    }
-    setStep(targetStep);
-  }
-
-  function advanceStep() {
-    if (step === 1 && !activity) {
-      setActivityMessage("Scegli un'attività per continuare.");
-      return;
-    }
-
-    const targetStep = Math.min(5, step + 1) as Step;
-    setMaxStep((current) => Math.max(current, targetStep) as Step);
-    if (codeMode && targetStep === 5) {
-      setStep(targetStep);
-      return;
-    }
-    if (codeMode && targetStep !== 4) {
-      leaveCodeMode(targetStep);
-      return;
-    }
-    setStep(targetStep);
-  }
-
-  function returnToVisualEditor() {
-    setCodeMode(false);
-    setCodeDirty(false);
-    setPendingStep(null);
-    if (pendingStep !== null && pendingStep !== 4) setStep(pendingStep);
+  function togglePanel(panel: Panel) {
+    setActivePanel((current) => (current === panel ? null : panel));
   }
 
   function changeStartMode(mode: StartMode) {
     setStartMode(mode);
     setSections(mode === "suggested" ? [...suggestedSections] : []);
-    setSectionToAdd("");
     setStructureMessage(
       mode === "suggested"
         ? "Struttura suggerita pronta da personalizzare."
@@ -244,11 +380,10 @@ export function StudioApp() {
     markUnsaved();
   }
 
-  function addSection() {
-    if (!sectionToAdd || sections.includes(sectionToAdd)) return;
-    setSections((current) => [...current, sectionToAdd]);
-    setSectionToAdd("");
-    setStructureMessage(`${sectionDefinitions[sectionToAdd].label} aggiunta alla pagina.`);
+  function addSection(sectionId: SectionId) {
+    if (sections.includes(sectionId)) return;
+    setSections((current) => [...current, sectionId]);
+    setStructureMessage(`${sectionDefinitions[sectionId].label} aggiunta alla pagina.`);
     markUnsaved();
   }
 
@@ -265,11 +400,25 @@ export function StudioApp() {
     markUnsaved();
   }
 
-  function removeSection(index: number) {
-    const removed = sections[index];
-    if (!removed) return;
-    setSections((current) => current.filter((_, currentIndex) => currentIndex !== index));
-    setStructureMessage(`${sectionDefinitions[removed].label} rimossa dalla struttura.`);
+  function reorderSection(source: SectionId, target: SectionId) {
+    if (source === target) return;
+    setSections((current) => {
+      const sourceIndex = current.indexOf(source);
+      const targetIndex = current.indexOf(target);
+      if (sourceIndex < 0 || targetIndex < 0) return current;
+      const next = [...current];
+      next.splice(sourceIndex, 1);
+      next.splice(targetIndex, 0, source);
+      return next;
+    });
+    setStructureMessage("Ordine delle sezioni aggiornato.");
+    markUnsaved();
+  }
+
+  function removeSection(sectionId: SectionId) {
+    setSections((current) => current.filter((item) => item !== sectionId));
+    setStructureMessage(`${sectionDefinitions[sectionId].label} rimossa dalla struttura.`);
+    setContextMenu(null);
     markUnsaved();
   }
 
@@ -278,10 +427,23 @@ export function StudioApp() {
       setDraftCode(createCurrentCode());
       setCodeDirty(false);
       setCodeMode(true);
+      setActivePanel("code");
       return;
     }
+    if (codeDirty) {
+      setPendingCodeExit(true);
+      setActivePanel("code");
+      return;
+    }
+    setCodeMode(false);
+    setActivePanel(null);
+  }
 
-    leaveCodeMode(step);
+  function discardCodeChanges() {
+    setCodeMode(false);
+    setCodeDirty(false);
+    setPendingCodeExit(false);
+    setActivePanel(null);
   }
 
   function updateCodeHtml(value: string) {
@@ -320,13 +482,12 @@ export function StudioApp() {
     markUnsaved();
   }
 
-  async function handleImportFiles(event: ChangeEvent<HTMLInputElement>) {
-    const input = event.currentTarget;
-    const files = Array.from(input.files ?? []);
-    input.value = "";
+  async function importFiles(files: File[]) {
     if (!files.length) return;
-
-    if (hasUnsavedChanges && !window.confirm("Importare un nuovo progetto sostituirà le modifiche non salvate. Vuoi continuare?")) {
+    if (
+      hasUnsavedChanges &&
+      !window.confirm("Importare un nuovo progetto sostituirà le modifiche non salvate. Vuoi continuare?")
+    ) {
       return;
     }
 
@@ -339,17 +500,49 @@ export function StudioApp() {
       setDraftCode(imported.code);
       setCodeMode(true);
       setCodeDirty(true);
-      setPendingStep(null);
-      setStep(4);
-      setMaxStep(5);
+      setPendingCodeExit(false);
+      setActivePanel("code");
       setImportWarnings(imported.warnings);
       setHasUnsavedChanges(true);
-      setFileMessage(`Progetto "${imported.code.htmlName}" importato. Puoi modificarlo in modalità codice ed esportarlo dal passaggio Anteprima.`);
+      setFileMessage(
+        `Progetto "${imported.code.htmlName}" importato. Puoi modificarlo in modalità codice ed esportarlo.`,
+      );
     } catch (error) {
       setImportError(error instanceof Error ? error.message : "Importazione non riuscita.");
     } finally {
       setIsImporting(false);
     }
+  }
+
+  function handleImportFiles(event: ChangeEvent<HTMLInputElement>) {
+    const input = event.currentTarget;
+    const files = Array.from(input.files ?? []);
+    input.value = "";
+    void importFiles(files);
+  }
+
+  function handleFileDragEnter(event: DragEvent<HTMLDivElement>) {
+    if (Array.from(event.dataTransfer.types).includes("Files")) setIsFileDrag(true);
+  }
+
+  function handleFileDragOver(event: DragEvent<HTMLDivElement>) {
+    if (!Array.from(event.dataTransfer.types).includes("Files")) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "copy";
+    setIsFileDrag(true);
+  }
+
+  function handleFileDragLeave(event: DragEvent<HTMLDivElement>) {
+    if (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)) return;
+    setIsFileDrag(false);
+  }
+
+  function handleFileDrop(event: DragEvent<HTMLDivElement>) {
+    const files = Array.from(event.dataTransfer.files);
+    if (!files.length) return;
+    event.preventDefault();
+    setIsFileDrag(false);
+    void importFiles(files);
   }
 
   function downloadProjectFile(file: ProjectExportFile) {
@@ -364,7 +557,7 @@ export function StudioApp() {
       link.remove();
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
       setImportError("");
-      setFileMessage(`Scaricato ${file.name}. Per salvare l'intero progetto, scarica anche gli altri file o l'archivio ZIP.`);
+      setFileMessage(`Scaricato ${file.name}. Per salvare l'intero progetto, scarica anche gli altri file o lo ZIP.`);
     } catch (error) {
       setImportError(error instanceof Error ? error.message : `Download di "${file.name}" non riuscito.`);
     }
@@ -397,542 +590,571 @@ export function StudioApp() {
     }
   }
 
-  const reviewSections = sections.length
-    ? sections.map((sectionId) => sectionDefinitions[sectionId].label).join(", ")
-    : "Nessuna sezione";
-  const reviewStyle = `${themes.find((item) => item.id === theme)?.label} · ${layouts.find((item) => item.id === layout)?.label}`;
+  function openContextMenu(event: MouseEvent<HTMLDivElement>) {
+    event.preventDefault();
+    const target = event.target instanceof Element ? event.target : null;
+    const sectionElement = target?.closest<HTMLElement>("[data-section-id]");
+    const sectionId = sectionElement?.dataset.sectionId as SectionId | undefined;
+    const rect = sectionElement?.getBoundingClientRect();
+    const x = event.clientX || rect?.left || 8;
+    const y = event.clientY || rect?.top || 8;
+    setContextMenu({
+      x: Math.max(8, Math.min(x, window.innerWidth - 224)),
+      y: Math.max(8, Math.min(y, window.innerHeight - 210)),
+      sectionId: sectionId && sections.includes(sectionId) ? sectionId : null,
+    });
+  }
 
-  return (
-    <div className="studio-page">
-      <header className="studio-header">
-        <Link className="brand-lockup brand-lockup-light" href="/" onClick={(event) => {
-          if (hasUnsavedChanges && !window.confirm("Le modifiche restano solo in questa scheda. Vuoi uscire senza salvarle?")) {
-            event.preventDefault();
-          }
-        }}>
-          <span className="brand-mark" aria-hidden="true">LB</span>
-          <span className="brand-name">Landing Builder</span>
-        </Link>
-        <div className="studio-header-center">
-          <span className="prototype-tag"><i aria-hidden="true" /> Editor visuale</span>
-          <span className="prototype-note">
-            {hasUnsavedChanges ? "Modifiche non salvate" : "Dati solo in questa scheda"}
-          </span>
-        </div>
-        <Link className="studio-back-link" href="/" onClick={(event) => {
-          if (hasUnsavedChanges && !window.confirm("Le modifiche restano solo in questa scheda. Vuoi uscire senza salvarle?")) {
-            event.preventDefault();
-          }
-        }}>
-          <span aria-hidden="true">←</span> Presentazione
-        </Link>
-      </header>
+  function focusSectionText(sectionId: SectionId) {
+    setContextMenu(null);
+    window.requestAnimationFrame(() => {
+      document
+        .querySelector<HTMLElement>(`[data-section-id="${sectionId}"] [contenteditable="true"]`)
+        ?.focus();
+    });
+  }
 
-      <main className="studio-main">
-        <div className="studio-intro">
-          <div>
-            <p className="eyebrow eyebrow-on-dark">Il tuo spazio di lavoro</p>
-            <h1>Costruiamo la tua pagina<span>.</span></h1>
-          </div>
-          <p className="studio-intro-copy">
-            Un passaggio alla volta. Le modifiche aggiornano l&apos;anteprima e restano in questa scheda.
-          </p>
-        </div>
+  function startSectionDrag(event: DragEvent<HTMLButtonElement>, sectionId: SectionId) {
+    event.dataTransfer.effectAllowed = "move";
+    event.dataTransfer.setData(sectionDragType, sectionId);
+    event.dataTransfer.setData("text/plain", sectionId);
+    setDraggedSection(sectionId);
+  }
 
-        <nav className="stepper" aria-label="Passaggi per creare la pagina">
-          {steps.map((stepNumber) => {
-            const isCurrent = stepNumber === step;
-            const isComplete = stepNumber < step;
+  function dropSection(event: DragEvent<HTMLElement>, targetId: SectionId) {
+    const rawSourceId =
+      event.dataTransfer.getData(sectionDragType) || event.dataTransfer.getData("text/plain");
+    const sourceId = allSections.find((sectionId) => sectionId === rawSourceId);
+    if (!sourceId || !sections.includes(sourceId)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    reorderSection(sourceId, targetId);
+    setDraggedSection(null);
+  }
+
+  function renderVisualPreview() {
+    return (
+      <div
+        className={styles.previewPage}
+        data-theme={theme}
+        data-layout={layout}
+        data-device={device}
+        style={{ width: previewWidth }}
+        onContextMenu={openContextMenu}
+      >
+        <header className={styles.previewHeader}>
+          <InlineText
+            value={content.brand}
+            placeholder="Il nome della tua attività"
+            label="Nome dell'attività"
+            className={styles.previewBrand}
+            onCommit={updateBrand}
+          />
+          <nav aria-label="Menu della pagina"><span>La tua pagina</span><span>Contatti</span></nav>
+        </header>
+        <main className={styles.previewContent}>
+          {sections.length === 0 && (
+            <section className={styles.previewEmpty}>
+              <h2>La tua pagina è pronta a prendere forma</h2>
+              <p>Aggiungi una sezione dalla toolbar o con il tasto destro.</p>
+            </section>
+          )}
+          {sections.map((sectionId, index) => {
+            const definition = sectionDefinitions[sectionId];
+            const values = getSectionValues(content, sectionId);
+            const isHero = sectionId === "hero";
+            const titlePlaceholder = isHero ? "Il titolo della tua landing page" : "Titolo della sezione";
+            const bodyPlaceholder = "Aggiungi qui le informazioni che vuoi condividere.";
+            const hints = activity ? activityHints[activity]?.[sectionId] : undefined;
+
             return (
-              <button
-                className={`stepper-item${isCurrent ? " is-current" : ""}${isComplete ? " is-complete" : ""}`}
-                type="button"
-                key={stepNumber}
-                data-step-nav={stepNumber}
-                aria-current={isCurrent ? "step" : undefined}
-                disabled={stepNumber > maxStep}
-                onClick={() => goToStep(stepNumber)}
+              <section
+                className={`${styles.previewSection}${isHero ? ` ${styles.previewHero}` : ""}${draggedSection === sectionId ? ` ${styles.isDragging}` : ""}`}
+                data-section-id={sectionId}
+                key={sectionId}
+                onDragOver={(event) => {
+                  const types = Array.from(event.dataTransfer.types);
+                  if (types.includes(sectionDragType) || types.includes("text/plain")) {
+                    event.preventDefault();
+                  }
+                }}
+                onDrop={(event) => dropSection(event, sectionId)}
               >
-                <span className="stepper-number">{String(stepNumber).padStart(2, "0")}</span>
-                <span className="stepper-label">{stepCopy[stepNumber].label}</span>
-              </button>
+                <button
+                  className={styles.dragHandle}
+                  type="button"
+                  draggable
+                  aria-label={`Trascina per riordinare ${definition.label}`}
+                  title={`Trascina per riordinare ${definition.label}`}
+                  onDragStart={(event) => startSectionDrag(event, sectionId)}
+                  onDragEnd={() => setDraggedSection(null)}
+                >
+                  <Icon name="grip" />
+                </button>
+                <span className={styles.sectionKicker}>
+                  {isHero ? selectedActivity?.label ?? "La tua attività" : definition.label}
+                </span>
+                <h2>
+                  <InlineText
+                    value={values.title ?? ""}
+                    placeholder={titlePlaceholder}
+                    label={`Titolo · ${definition.label}`}
+                    className={styles.previewTitle}
+                    onCommit={(value) => updateSectionContent(sectionId, "title", value)}
+                  />
+                </h2>
+                {definition.fields.includes("body") && (
+                  <p>
+                    <InlineText
+                      value={values.body ?? ""}
+                      placeholder={hints?.body ?? fieldHints[sectionId]?.body ?? fieldHints.default?.body ?? bodyPlaceholder}
+                      label={`Testo · ${definition.label}`}
+                      className={styles.previewBody}
+                      multiline
+                      onCommit={(value) => updateSectionContent(sectionId, "body", value)}
+                    />
+                  </p>
+                )}
+                {definition.fields.some((field) => field === "button") && (
+                  <InlineText
+                    value={values.button ?? ""}
+                    placeholder={hints?.button ?? fieldHints[sectionId]?.button ?? fieldHints.default?.button ?? "Il tuo pulsante"}
+                    label={`Pulsante · ${definition.label}`}
+                    className={styles.previewButton}
+                    onCommit={(value) => updateSectionContent(sectionId, "button", value)}
+                  />
+                )}
+                <span className={styles.sectionNumber}>{String(index + 1).padStart(2, "0")}</span>
+              </section>
             );
           })}
+        </main>
+        <footer className={styles.previewFooter}>
+          <InlineText
+            value={content.brand}
+            placeholder="Il nome della tua attività"
+            label="Nome dell'attività nel piè di pagina"
+            className={styles.previewBrand}
+            onCommit={updateBrand}
+          />
+          <span>Creato con Landing Builder</span>
+        </footer>
+      </div>
+    );
+  }
+
+  return (
+    <div
+      className={styles.app}
+      onDragEnter={handleFileDragEnter}
+      onDragOver={handleFileDragOver}
+      onDragLeave={handleFileDragLeave}
+      onDrop={handleFileDrop}
+    >
+      <header className={styles.toolbar}>
+        <Link
+          className={styles.brand}
+          href="/"
+          onClick={(event) => {
+            if (hasUnsavedChanges && !window.confirm("Le modifiche restano solo in questa scheda. Vuoi uscire senza salvarle?")) {
+              event.preventDefault();
+            }
+          }}
+        >
+          <span className={styles.brandMark} aria-hidden="true">LB</span>
+          <span>Landing Builder</span>
+        </Link>
+        <div className={styles.toolbarActions} role="toolbar" aria-label="Comandi del progetto">
+          <IconButton
+            name="import"
+            label={isImporting ? "Importazione in corso" : "Importa progetto"}
+            disabled={isImporting}
+            onClick={() => importInputRef.current?.click()}
+          />
+          <span className={styles.toolbarDivider} aria-hidden="true" />
+          <div className={styles.deviceTools} role="group" aria-label="Formato dell'anteprima">
+            {devices.map((item) => (
+              <IconButton
+                key={item.id}
+                name={item.icon}
+                label={`Anteprima ${item.label.toLocaleLowerCase("it")}`}
+                pressed={device === item.id}
+                onClick={() => setDevice(item.id)}
+              />
+            ))}
+          </div>
+          <span className={styles.toolbarDivider} aria-hidden="true" />
+          <IconButton
+            name="code"
+            label={codeMode ? "Modalità codice attiva" : "Apri modalità codice"}
+            pressed={codeMode}
+            onClick={toggleCodeMode}
+          />
+          <IconButton
+            name="export"
+            label="Esporta progetto"
+            pressed={activePanel === "export"}
+            onClick={() => togglePanel("export")}
+          />
+        </div>
+        <span className={styles.saveStatus} role="status" aria-live="polite">
+          <i aria-hidden="true" />
+          {hasUnsavedChanges ? "Modifiche non salvate" : "Solo in questa scheda"}
+        </span>
+      </header>
+
+      <input
+        ref={importInputRef}
+        className={styles.hiddenInput}
+        type="file"
+        accept=".html,.htm,.css,.js,text/html,text/css,application/javascript,text/javascript"
+        multiple
+        tabIndex={-1}
+        aria-label="Seleziona file HTML, CSS e JavaScript del progetto"
+        onChange={handleImportFiles}
+      />
+
+      <div className={styles.workspace}>
+        <nav className={styles.toolRail} role="toolbar" aria-label="Strumenti visuali">
+          {([
+            ["activity", "activity"],
+            ["structure", "sections"],
+            ["appearance", "appearance"],
+          ] as const).map(([panel, icon]) => (
+            <IconButton
+              key={panel}
+              name={icon}
+              label={panelTitles[panel]}
+              pressed={activePanel === panel}
+              onClick={() => togglePanel(panel)}
+            />
+          ))}
+          <span className={styles.railSpacer} />
+          <IconButton
+            name="add"
+            label="Aggiungi sezione"
+            pressed={activePanel === "structure"}
+            onClick={() => setActivePanel("structure")}
+          />
         </nav>
 
-        <div className="studio-layout">
-          <section className="editor-panel" aria-label="Configurazione della pagina">
-            <div className="editor-panel-top">
-              <div>
-                <span className="editor-kicker">{stepCopy[step].kicker}</span>
-                <h2 id="step-heading" ref={headingRef} tabIndex={-1}>{stepCopy[step].heading}</h2>
-              </div>
-              <span className="editor-save-note" role="status">
-                <i aria-hidden="true" />
-                {hasUnsavedChanges ? "Non salvato" : "In questa scheda"}
-              </span>
+        <main className={styles.workspaceMain} aria-label="Workspace visuale">
+          <div className={styles.canvasToolbar}>
+            <div>
+              <span className={styles.canvasKicker}>{selectedActivity?.label ?? "Landing page"}</span>
+              <strong>{codeMode ? draftCode.htmlName : "Pagina senza titolo"}</strong>
             </div>
-
-            <div className="step-content">
-              {importError && <p className="project-file-error" role="alert">{importError}</p>}
-              {importWarnings.map((warning) => (
-                <p className="project-file-warning" role="status" key={warning}>{warning}</p>
-              ))}
-              {fileMessage && <p className="project-file-message" role="status" aria-live="polite">{fileMessage}</p>}
-
-              {step === 1 && (
-                <section className="step-panel" aria-labelledby="activity-title">
-                  <div className="panel-intro">
-                    <h3 id="activity-title">Di cosa ti occupi?</h3>
-                    <p>Scegli l&apos;attività più vicina alla tua. Ti mostriamo una struttura di partenza che potrai cambiare come vuoi.</p>
-                  </div>
-                  <div className="project-import-card">
-                    <div>
-                      <b>Hai già una landing page?</b>
-                      <p>Seleziona un file HTML e gli eventuali CSS o JavaScript associati. I file restano sul tuo computer.</p>
-                    </div>
-                    <input
-                      ref={importInputRef}
-                      className="visually-hidden"
-                      type="file"
-                      accept=".html,.htm,.css,.js,text/html,text/css,application/javascript,text/javascript"
-                      multiple
-                      tabIndex={-1}
-                      aria-label="Seleziona file HTML, CSS e JavaScript del progetto"
-                      onChange={handleImportFiles}
-                    />
-                    <button
-                      className="button button-code"
-                      type="button"
-                      disabled={isImporting}
-                      onClick={() => importInputRef.current?.click()}
-                    >
-                      {isImporting ? "Importazione..." : "Importa progetto"}
-                    </button>
-                  </div>
-                  <label className="field-label" htmlFor="activity-search">Cerca un&apos;attività o una professione</label>
-                  <div className="search-field">
-                    <span aria-hidden="true">⌕</span>
-                    <input
-                      id="activity-search"
-                      type="search"
-                      value={search}
-                      placeholder="Es. studio, negozio, corso"
-                      autoComplete="off"
-                      onChange={(event) => setSearch(event.target.value)}
-                    />
-                  </div>
-                  <div className="activity-grid" role="group" aria-label="Attività disponibili">
-                    {filteredActivities.map((item) => (
-                      <button
-                        className="activity-card"
-                        type="button"
-                        key={item.id}
-                        aria-pressed={activity === item.id}
-                        onClick={() => {
-                          setActivity(item.id);
-                          setActivityMessage(`Punto di partenza: ${item.label}. Potrai cambiare struttura e contenuti.`);
-                          markUnsaved();
-                        }}
-                      >
-                        <span className="activity-symbol" aria-hidden="true">{item.symbol}</span>
-                        <span>{item.label}</span>
-                      </button>
-                    ))}
-                    {filteredActivities.length === 0 && (
-                      <p className="activity-empty">Nessuna corrispondenza. Prova un termine più generale.</p>
-                    )}
-                  </div>
-                  <p className="field-hint" role="status" aria-live="polite">
-                    {activityMessage || (activity ? `Punto di partenza: ${selectedActivity?.label}. Potrai cambiare struttura e contenuti.` : "Puoi cambiare questa scelta più avanti.")}
-                  </p>
-                </section>
-              )}
-
-              {step === 2 && (
-                <section className="step-panel" aria-labelledby="structure-title">
-                  <div className="panel-intro">
-                    <h3 id="structure-title">Definiamo lo scheletro</h3>
-                    <p>Parti da una proposta guidata o da una pagina vuota. Prima organizzi le sezioni, poi aggiungi i tuoi contenuti.</p>
-                  </div>
-                  <div className="start-options" role="group" aria-label="Punto di partenza">
-                    <button
-                      className={`start-option${startMode === "suggested" ? " is-selected" : ""}`}
-                      type="button"
-                      data-start-mode="suggested"
-                      aria-pressed={startMode === "suggested"}
-                      onClick={() => changeStartMode("suggested")}
-                    >
-                      <span className="start-option-icon" aria-hidden="true">✳</span>
-                      <span><b>Usa una struttura suggerita</b><small>Una base da personalizzare per la tua attività.</small></span>
-                      <span className="option-radio" aria-hidden="true" />
-                    </button>
-                    <button
-                      className={`start-option${startMode === "blank" ? " is-selected" : ""}`}
-                      type="button"
-                      data-start-mode="blank"
-                      aria-pressed={startMode === "blank"}
-                      onClick={() => changeStartMode("blank")}
-                    >
-                      <span className="start-option-icon start-option-icon-blank" aria-hidden="true">＋</span>
-                      <span><b>Parti da una pagina vuota</b><small>Scegli tu ogni sezione, senza una struttura iniziale.</small></span>
-                      <span className="option-radio" aria-hidden="true" />
-                    </button>
-                  </div>
-                  <div className="section-list-heading">
-                    <div>
-                      <h4>Le sezioni della pagina</h4>
-                      <p>{sections.length ? "Puoi riordinarle o modificarle." : "La pagina è vuota: aggiungi le sezioni che ti servono."}</p>
-                    </div>
-                    <span className="section-count-badge" aria-label={`${sections.length} sezioni`}>{sections.length}</span>
-                  </div>
-                  <div className="section-list" aria-live="polite">
-                    {sections.length === 0 && (
-                      <p className="section-empty">Hai scelto di partire da zero. Aggiungi le sezioni nell&apos;ordine che preferisci.</p>
-                    )}
-                    {sections.map((sectionId, index) => (
-                      <div className="section-row" key={sectionId}>
-                        <span className="section-row-label">
-                          <span aria-hidden="true">{String(index + 1).padStart(2, "0")}</span>
-                          <span>{sectionDefinitions[sectionId].label}</span>
-                        </span>
-                        <div className="section-row-actions">
-                          <button
-                            type="button"
-                            aria-label={`Sposta ${sectionDefinitions[sectionId].label} in alto`}
-                            disabled={index === 0}
-                            onClick={() => moveSection(index, -1)}
-                          >Su</button>
-                          <button
-                            type="button"
-                            aria-label={`Sposta ${sectionDefinitions[sectionId].label} in basso`}
-                            disabled={index === sections.length - 1}
-                            onClick={() => moveSection(index, 1)}
-                          >Giù</button>
-                          <button
-                            type="button"
-                            aria-label={`Rimuovi ${sectionDefinitions[sectionId].label}`}
-                            onClick={() => removeSection(index)}
-                          >Rimuovi</button>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                  <div className="add-section-row">
-                    <label className="visually-hidden" htmlFor="section-picker">Seleziona una sezione da aggiungere</label>
-                    <select
-                      id="section-picker"
-                      value={sectionToAdd}
-                      onChange={(event) => setSectionToAdd(event.target.value as SectionId | "")}
-                    >
-                      <option value="">Aggiungi una sezione…</option>
-                      {extraSections.map((sectionId) => (
-                        <option value={sectionId} key={sectionId} hidden={sections.includes(sectionId)}>
-                          {sectionDefinitions[sectionId].label}
-                        </option>
-                      ))}
-                    </select>
-                    <button className="button button-quiet" type="button" disabled={!sectionToAdd} onClick={addSection}>Aggiungi</button>
-                  </div>
-                  <p className="field-hint" role="status" aria-live="polite">{structureMessage}</p>
-                </section>
-              )}
-
-              {step === 3 && (
-                <section className="step-panel" aria-labelledby="content-title">
-                  <div className="panel-intro">
-                    <h3 id="content-title">Metti le tue parole</h3>
-                    <p>I campi sono vuoti apposta. Gli esempi nei segnaposto ti aiutano a capire cosa inserire; i testi restano tuoi.</p>
-                  </div>
-                  <div className="form-field" hidden={sections.length === 0}>
-                    <label className="field-label" htmlFor="brand-name">Nome dell&apos;attività</label>
-                    <input
-                      className="text-input"
-                      id="brand-name"
-                      type="text"
-                      value={content.brand}
-                      placeholder="Es. Studio Aurora"
-                      autoComplete="organization"
-                      onChange={(event) => {
-                        setContent((current) => ({ ...current, brand: event.target.value }));
-                        markUnsaved();
-                      }}
-                    />
-                    <span className="field-hint">Il nome che apparirà nella navigazione della pagina.</span>
-                  </div>
-                  {sections.length === 0 ? (
-                    <p className="content-empty-note">Prima aggiungi almeno una sezione nella struttura. Poi potrai inserire testi e contenuti.</p>
-                  ) : (
-                    <div className="content-fields">
-                      {sections.map((sectionId) => (
-                        <fieldset className="content-section-fields" key={sectionId}>
-                          <legend>{sectionDefinitions[sectionId].label}</legend>
-                          {sectionDefinitions[sectionId].fields.map((key) => {
-                            const hint =
-                              (activity && activityHints[activity]?.[sectionId]?.[key]) ??
-                              fieldHints[sectionId]?.[key] ??
-                              fieldHints.default?.[key];
-                            const value = getSectionValues(content, sectionId)[key] ?? "";
-                            const id = `content-${sectionId}-${key}`;
-                            return (
-                              <label htmlFor={id} key={key}>
-                                {fieldLabels[key]}
-                                {key === "body" ? (
-                                  <textarea
-                                    id={id}
-                                    rows={2}
-                                    value={value}
-                                    placeholder={hint}
-                                    onChange={(event) => updateSectionContent(sectionId, key, event.target.value)}
-                                  />
-                                ) : (
-                                  <input
-                                    id={id}
-                                    type="text"
-                                    value={value}
-                                    placeholder={hint}
-                                    onChange={(event) => updateSectionContent(sectionId, key, event.target.value)}
-                                  />
-                                )}
-                              </label>
-                            );
-                          })}
-                        </fieldset>
-                      ))}
-                    </div>
-                  )}
-                  <p className="field-hint">Puoi tornare qui in qualsiasi momento e cambiare i contenuti.</p>
-                </section>
-              )}
-
-              {step === 4 && (
-                <section className="step-panel" aria-labelledby="appearance-title">
-                  <div className="panel-intro">
-                    <h3 id="appearance-title">Scegli il tuo stile</h3>
-                    <p>Prova colori e disposizione: l&apos;anteprima si aggiorna subito.</p>
-                  </div>
-                  {!codeMode ? (
-                    <>
-                      <fieldset className="appearance-fieldset">
-                        <legend>Palette colore</legend>
-                        <div className="palette-options">
-                          {themes.map((item) => (
-                            <button
-                              className={`palette-option${theme === item.id ? " is-selected" : ""}`}
-                              type="button"
-                              key={item.id}
-                              data-theme={item.id}
-                              aria-label={item.accessibleLabel}
-                              aria-pressed={theme === item.id}
-                              onClick={() => {
-                                setTheme(item.id);
-                                markUnsaved();
-                              }}
-                            >
-                              <span className={`palette-swatch swatch-${item.id}`} aria-hidden="true"><i /><i /><i /></span>
-                              <span>{item.label}</span>
-                            </button>
-                          ))}
-                        </div>
-                      </fieldset>
-                      <fieldset className="appearance-fieldset layout-fieldset">
-                        <legend>Disposizione dei contenuti</legend>
-                        <div className="layout-options">
-                          {layouts.map((item) => (
-                            <button
-                              className={`layout-option${layout === item.id ? " is-selected" : ""}`}
-                              type="button"
-                              key={item.id}
-                              data-layout={item.id}
-                              aria-pressed={layout === item.id}
-                              onClick={() => {
-                                setLayout(item.id);
-                                markUnsaved();
-                              }}
-                            >
-                              <span className={`layout-icon layout-icon-${item.id}`} aria-hidden="true"><i /><i /><i /></span>
-                              <span><b>{item.label}</b><small>{item.description}</small></span>
-                            </button>
-                          ))}
-                        </div>
-                      </fieldset>
-                      <div className="advanced-code-card">
-                        <div>
-                          <span className="code-symbol" aria-hidden="true">&lt;/&gt;</span>
-                          <span><b>Vuoi più controllo?</b><small>Modifica HTML, CSS e JavaScript in una modalità avanzata con anteprima isolata.</small></span>
-                        </div>
-                        <button className="button button-code" type="button" aria-pressed="false" onClick={toggleCodeMode}>Apri modalità codice</button>
-                      </div>
-                    </>
-                  ) : (
-                    <div className="code-editor-card">
-                      <p>Il codice viene eseguito solo nell&apos;anteprima isolata. Le modifiche non vengono sincronizzate con i campi visuali.</p>
-                      <div className="code-editor-grid">
-                        <label className="code-editor-field" htmlFor="code-html">
-                          HTML · {draftCode.htmlName}
-                          <textarea
-                            id="code-html"
-                            spellCheck={false}
-                            value={draftCode.html}
-                            onChange={(event) => updateCodeHtml(event.target.value)}
-                          />
-                        </label>
-                        {draftCode.css.map((asset, index) => (
-                          <label className="code-editor-field" htmlFor={`code-css-${index}`} key={`css-${asset.name}`}>
-                            CSS · {asset.name}
-                            <textarea
-                              id={`code-css-${index}`}
-                              spellCheck={false}
-                              value={asset.content}
-                              onChange={(event) => updateCodeAsset("css", index, event.target.value)}
-                            />
-                          </label>
-                        ))}
-                        {draftCode.js.map((asset, index) => (
-                          <label className="code-editor-field" htmlFor={`code-js-${index}`} key={`js-${asset.name}`}>
-                            JavaScript · {asset.name}
-                            <textarea
-                              id={`code-js-${index}`}
-                              spellCheck={false}
-                              value={asset.content}
-                              onChange={(event) => updateCodeAsset("js", index, event.target.value)}
-                            />
-                          </label>
-                        ))}
-                      </div>
-                      <div className="code-asset-actions">
-                        <button className="button button-code" type="button" onClick={() => addCodeAsset("css")}>Aggiungi CSS</button>
-                        <button className="button button-code" type="button" onClick={() => addCodeAsset("js")}>Aggiungi JavaScript</button>
-                      </div>
-                      <button className="button button-code" type="button" aria-pressed="true" onClick={toggleCodeMode}>Torna all&apos;editor visuale</button>
-                    </div>
-                  )}
-
-                  {pendingStep !== null && (
-                    <div className="code-mode-warning" role="alert" aria-live="assertive">
-                      <p>Le modifiche al codice non vengono sincronizzate con l&apos;editor visuale. Se torni al visuale, perderai le modifiche al codice. Puoi restare qui oppure scartarle esplicitamente.</p>
-                      <div className="code-mode-warning-actions">
-                        <button className="button button-quiet" type="button" onClick={() => setPendingStep(null)}>Resta nel codice</button>
-                        <button className="button button-accent" type="button" onClick={returnToVisualEditor}>Scarta codice e continua</button>
-                      </div>
-                    </div>
-                  )}
-                </section>
-              )}
-
-              {step === 5 && (
-                <section className="step-panel" aria-labelledby="review-title">
-                  <div className="panel-intro">
-                    <h3 id="review-title">Dai un ultimo sguardo</h3>
-                    <p>Controlla la struttura e l&apos;aspetto nelle tre anteprime, poi scarica i file singolarmente o come archivio ZIP.</p>
-                  </div>
-                  <div className="review-card">
-                    <div className="review-heading">
-                      <span className="review-check" aria-hidden="true">✓</span>
-                      <div><b>{codeMode ? draftCode.htmlName : "La tua pagina"}</b><small>{codeMode ? "Progetto in modalità codice" : "Riepilogo delle scelte"}</small></div>
-                    </div>
-                    {codeMode ? (
-                      <dl className="review-list">
-                        <div><dt>Modalità</dt><dd>Codice</dd></div>
-                        <div><dt>File da scaricare</dt><dd>{exportFiles.length}</dd></div>
-                      </dl>
-                    ) : (
-                      <dl className="review-list">
-                        <div><dt>Attività</dt><dd>{selectedActivity?.label ?? "Da scegliere"}</dd></div>
-                        <div><dt>Struttura</dt><dd>{startMode === "suggested" ? "Struttura suggerita" : "Pagina vuota"}</dd></div>
-                        <div><dt>Sezioni</dt><dd>{reviewSections}</dd></div>
-                        <div><dt>Stile</dt><dd>{reviewStyle}</dd></div>
-                      </dl>
-                    )}
-                  </div>
-                  <div className="export-preview-card">
-                    <div className="export-file-icon" aria-hidden="true">&lt;/&gt;</div>
-                    <div className="project-export-content">
-                      <b>File del progetto</b>
-                      <p>L&apos;esportazione viene preparata nel browser. Scarica i file separatamente oppure usa il pulsante in basso per creare lo ZIP.</p>
-                      <ul className="project-export-files">
-                        {exportFiles.map((file) => (
-                          <li key={file.name}>
-                            <span>{file.name}</span>
-                            <button
-                              className="button button-quiet"
-                              type="button"
-                              aria-label={`Scarica ${file.name}`}
-                              onClick={() => downloadProjectFile(file)}
-                            >
-                              Scarica
-                            </button>
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  </div>
-                </section>
-              )}
-            </div>
-
-            <div className="editor-footer">
-              <button className="button button-quiet" type="button" disabled={step === 1} onClick={() => goToStep((step - 1) as Step)}>
-                <span aria-hidden="true">←</span> Indietro
-              </button>
-              <span className="footer-step-count">{step} di 5</span>
-              {step < 5 ? (
-                <button className="button button-accent" type="button" disabled={step === 1 && !activity} onClick={advanceStep}>
-                  Continua <span aria-hidden="true">→</span>
-                </button>
-              ) : (
-                <button
-                  className="button button-accent"
-                  type="button"
-                  disabled={isExportingZip}
-                  onClick={downloadProjectArchive}
-                >
-                  {isExportingZip ? "Creo lo ZIP..." : "Scarica ZIP"} <span aria-hidden="true">↓</span>
-                </button>
-              )}
-            </div>
-          </section>
-
-          <section className="preview-panel" aria-label="Anteprima live">
-            <div className="preview-toolbar">
-              <div>
-                <span className="preview-kicker">ANTEPRIMA LIVE</span>
-                <h2>La tua pagina</h2>
-              </div>
-              <div className="device-switcher" role="group" aria-label="Formato dell'anteprima">
-                {devices.map((item) => (
-                  <button
-                    type="button"
-                    key={item.id}
-                    data-device={item.id}
-                    aria-label={`Anteprima ${item.label.toLocaleLowerCase("it")}`}
-                    aria-pressed={device === item.id}
-                    onClick={() => setDevice(item.id)}
-                  >
-                    <span className={`device-icon device-${item.id}`} aria-hidden="true" />
-                    <span className="device-label">{item.label}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
-            <div className="preview-stage" data-device={device}>
+            <span className={styles.canvasHint}>
+              {codeMode ? "Anteprima isolata · gli script non vengono eseguiti" : "Seleziona un testo per modificarlo direttamente"}
+            </span>
+          </div>
+          <div className={styles.canvasViewport} data-device={device}>
+            {codeMode ? (
               <iframe
-                className="preview-frame"
+                className={styles.codePreview}
                 title="Anteprima isolata della landing page"
                 sandbox=""
-                srcDoc={previewDocument}
+                srcDoc={codePreview}
                 style={{ width: previewWidth }}
               />
-            </div>
-            <div className="preview-caption">
-              <span className="live-indicator" aria-hidden="true" />
-              <span>{codeMode ? "Gli script del progetto non vengono eseguiti nell'anteprima" : "Le modifiche si riflettono qui in tempo reale"}</span>
-              <span className="preview-zoom">Vista <b>{devices.find((item) => item.id === device)?.caption}</b></span>
-            </div>
-          </section>
+            ) : (
+              renderVisualPreview()
+            )}
+          </div>
+          <div className={styles.canvasStatus}>
+            <span>{sections.length} {sections.length === 1 ? "sezione" : "sezioni"}</span>
+            <span>Vista {device === "phone" ? "telefono" : device}</span>
+            <span>Trascina il simbolo ⠿ per riordinare</span>
+          </div>
+        </main>
+      </div>
+
+      {activePanel && (
+        <aside className={styles.commandPanel} aria-label={panelTitles[activePanel]}>
+          <div className={styles.panelHeader}>
+            <h2>{panelTitles[activePanel]}</h2>
+            <IconButton name="close" label="Chiudi pannello" onClick={() => setActivePanel(null)} />
+          </div>
+          <div className={styles.panelContent}>
+            {activePanel === "activity" && (
+              <section aria-labelledby="activity-panel-title">
+                <h3 id="activity-panel-title">Da dove partiamo?</h3>
+                <label className={styles.srOnly} htmlFor="activity-search">Cerca attività</label>
+                <input
+                  id="activity-search"
+                  className={styles.panelInput}
+                  type="search"
+                  value={search}
+                  placeholder="Cerca un'attività o una professione"
+                  autoComplete="off"
+                  onChange={(event) => setSearch(event.target.value)}
+                />
+                <div className={styles.activityList} role="group" aria-label="Attività disponibili">
+                  {filteredActivities.map((item) => (
+                    <button
+                      className={styles.activityOption}
+                      type="button"
+                      key={item.id}
+                      aria-pressed={activity === item.id}
+                      onClick={() => {
+                        setActivity(item.id);
+                        markUnsaved();
+                      }}
+                    >
+                      <span>{item.label}</span>
+                      <small>{item.symbol}</small>
+                    </button>
+                  ))}
+                  {filteredActivities.length === 0 && <p>Nessuna corrispondenza. Prova un termine più generale.</p>}
+                </div>
+              </section>
+            )}
+
+            {activePanel === "structure" && (
+              <section aria-labelledby="structure-panel-title">
+                <h3 id="structure-panel-title">Componi la pagina</h3>
+                <div className={styles.modeButtons} role="group" aria-label="Struttura iniziale">
+                  <button
+                    type="button"
+                    aria-pressed={startMode === "suggested"}
+                    onClick={() => changeStartMode("suggested")}
+                  >
+                    Struttura suggerita
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={startMode === "blank"}
+                    onClick={() => changeStartMode("blank")}
+                  >
+                    Pagina vuota
+                  </button>
+                </div>
+                <h4>Sezioni presenti</h4>
+                <ol className={styles.panelSectionList}>
+                  {sections.map((sectionId, index) => (
+                    <li key={`${sectionId}-${index}`}>
+                      <span>{sectionDefinitions[sectionId].label}</span>
+                      <div>
+                        <IconButton
+                          name="up"
+                          label={`Sposta ${sectionDefinitions[sectionId].label} in alto`}
+                          disabled={index === 0}
+                          onClick={() => moveSection(index, -1)}
+                        />
+                        <IconButton
+                          name="down"
+                          label={`Sposta ${sectionDefinitions[sectionId].label} in basso`}
+                          disabled={index === sections.length - 1}
+                          onClick={() => moveSection(index, 1)}
+                        />
+                        <IconButton
+                          name="remove"
+                          label={`Rimuovi ${sectionDefinitions[sectionId].label}`}
+                          onClick={() => removeSection(sectionId)}
+                        />
+                      </div>
+                    </li>
+                  ))}
+                </ol>
+                <h4>Aggiungi una sezione</h4>
+                <div className={styles.addSectionGrid}>
+                  {allSections.filter((sectionId) => !sections.includes(sectionId)).map((sectionId) => (
+                    <button key={sectionId} type="button" onClick={() => addSection(sectionId)}>
+                      <Icon name="add" />
+                      {sectionDefinitions[sectionId].label}
+                    </button>
+                  ))}
+                  {allSections.every((sectionId) => sections.includes(sectionId)) && (
+                    <p>Tutte le sezioni disponibili sono già nella pagina.</p>
+                  )}
+                </div>
+                <p className={styles.panelHint} role="status">{structureMessage || "Riordina le sezioni trascinandole nel canvas o usando le frecce."}</p>
+              </section>
+            )}
+
+            {activePanel === "appearance" && (
+              <section aria-labelledby="appearance-panel-title">
+                <h3 id="appearance-panel-title">Aspetto</h3>
+                <h4>Palette</h4>
+                <div className={styles.themeOptions}>
+                  {themes.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      aria-label={item.accessibleLabel}
+                      aria-pressed={theme === item.id}
+                      onClick={() => {
+                        setTheme(item.id);
+                        markUnsaved();
+                      }}
+                    >
+                      <span className={styles.swatches}>
+                        {item.colors.map((color) => <i key={color} style={{ backgroundColor: color }} />)}
+                      </span>
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
+                <h4>Spaziatura</h4>
+                <div className={styles.modeButtons} role="group" aria-label="Spaziatura della pagina">
+                  {layouts.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      aria-pressed={layout === item.id}
+                      title={item.description}
+                      onClick={() => {
+                        setLayout(item.id);
+                        markUnsaved();
+                      }}
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
+              </section>
+            )}
+
+            {activePanel === "code" && (
+              <section aria-labelledby="code-panel-title">
+                <h3 id="code-panel-title">Modifica sorgente</h3>
+                <p className={styles.panelHint}>Il progetto importato resta isolato: gli script non vengono eseguiti nell&apos;anteprima.</p>
+                {pendingCodeExit && (
+                  <div className={styles.codeWarning} role="alert">
+                    <p>Le modifiche al codice non si sincronizzano con la pagina visuale.</p>
+                    <button type="button" onClick={() => setPendingCodeExit(false)}>Resta nel codice</button>
+                    <button type="button" onClick={discardCodeChanges}>Scarta le modifiche e torna al visuale</button>
+                  </div>
+                )}
+                <label className={styles.codeField}>
+                  HTML · {draftCode.htmlName}
+                  <textarea spellCheck={false} value={draftCode.html} onChange={(event) => updateCodeHtml(event.target.value)} />
+                </label>
+                {draftCode.css.map((asset, index) => (
+                  <label className={styles.codeField} key={`css-${asset.name}`}>
+                    CSS · {asset.name}
+                    <textarea spellCheck={false} value={asset.content} onChange={(event) => updateCodeAsset("css", index, event.target.value)} />
+                  </label>
+                ))}
+                {draftCode.js.map((asset, index) => (
+                  <label className={styles.codeField} key={`js-${asset.name}`}>
+                    JavaScript · {asset.name}
+                    <textarea spellCheck={false} value={asset.content} onChange={(event) => updateCodeAsset("js", index, event.target.value)} />
+                  </label>
+                ))}
+                <div className={styles.codeAssetActions}>
+                  <button type="button" onClick={() => addCodeAsset("css")}>Aggiungi CSS</button>
+                  <button type="button" onClick={() => addCodeAsset("js")}>Aggiungi JavaScript</button>
+                </div>
+                <button className={styles.returnVisualButton} type="button" onClick={toggleCodeMode}>Torna alla pagina visuale</button>
+              </section>
+            )}
+
+            {activePanel === "export" && (
+              <section aria-labelledby="export-panel-title">
+                <h3 id="export-panel-title">File del progetto</h3>
+                <p className={styles.panelHint}>L&apos;esportazione viene preparata nel browser. Scarica i file singolarmente o come archivio ZIP.</p>
+                <ul className={styles.exportList}>
+                  {exportFiles.map((file) => (
+                    <li key={file.name}>
+                      <span>{file.name}</span>
+                      <button type="button" onClick={() => downloadProjectFile(file)}>Scarica</button>
+                    </li>
+                  ))}
+                </ul>
+                <button
+                  className={styles.zipButton}
+                  type="button"
+                  disabled={isExportingZip}
+                  onClick={() => void downloadProjectArchive()}
+                >
+                  {isExportingZip ? "Creo lo ZIP…" : "Scarica progetto ZIP"}
+                </button>
+              </section>
+            )}
+          </div>
+        </aside>
+      )}
+
+      {contextMenu && (
+        <div
+          ref={contextMenuRef}
+          className={styles.contextMenu}
+          role="menu"
+          aria-label={contextMenu.sectionId ? `Azioni per ${sectionDefinitions[contextMenu.sectionId].label}` : "Azioni della pagina"}
+          style={{ left: contextMenu.x, top: contextMenu.y }}
+          onContextMenu={(event) => event.preventDefault()}
+        >
+          {contextMenu.sectionId ? (
+            <>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => focusSectionText(contextMenu.sectionId!)}
+              >
+                Modifica testo
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                disabled={sections.indexOf(contextMenu.sectionId) === 0}
+                onClick={() => {
+                  moveSection(sections.indexOf(contextMenu.sectionId!), -1);
+                  setContextMenu(null);
+                }}
+              >
+                Sposta sezione in alto
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                disabled={sections.indexOf(contextMenu.sectionId) === sections.length - 1}
+                onClick={() => {
+                  moveSection(sections.indexOf(contextMenu.sectionId!), 1);
+                  setContextMenu(null);
+                }}
+              >
+                Sposta sezione in basso
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => removeSection(contextMenu.sectionId!)}
+              >
+                Rimuovi sezione
+              </button>
+            </>
+          ) : (
+            <button type="button" role="menuitem" onClick={() => {
+              setActivePanel("structure");
+              setContextMenu(null);
+            }}>
+              Aggiungi una sezione…
+            </button>
+          )}
+          <button type="button" role="menuitem" onClick={() => {
+            setActivePanel("appearance");
+            setContextMenu(null);
+          }}>
+            Cambia aspetto…
+          </button>
         </div>
-        <p className="prototype-disclaimer">I progetti vengono elaborati nel browser. Non sono caricati su server; salva il lavoro scaricando i file o l&apos;archivio ZIP.</p>
-      </main>
+      )}
+
+      {(importError || fileMessage || importWarnings.length > 0) && (
+        <div className={styles.notifications} aria-live="polite">
+          {importError && <p role="alert">{importError}</p>}
+          {importWarnings.map((warning) => <p key={warning}>{warning}</p>)}
+          {fileMessage && <p role="status">{fileMessage}</p>}
+        </div>
+      )}
+
+      {isFileDrag && (
+        <div className={styles.dropOverlay} aria-live="polite">
+          <Icon name="import" />
+          <span>Rilascia i file HTML, CSS e JavaScript per importarli</span>
+        </div>
+      )}
     </div>
   );
 }
