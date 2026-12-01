@@ -30,18 +30,23 @@ function setTagAttribute(tag: string, name: string, value: string) {
   return tag.replace(/\s*\/?>$/, (ending) => ` ${name}="${escapedValue}"${ending.trimStart()}`);
 }
 
-function rewriteSelectedReferences(html: string, css: ProjectAsset[], js: ProjectAsset[]) {
+function rewriteSelectedReferences(
+  html: string,
+  css: ProjectAsset[],
+  js: ProjectAsset[],
+  sanitizeAssetNames = false,
+) {
   const withStylesheets = html.replace(/<link\b[^>]*>/gi, (tag) => {
     if (!getTagAttribute(tag, "rel").toLocaleLowerCase("en").split(/\s+/).includes("stylesheet")) {
       return tag;
     }
     const asset = findAssetForReference(getTagAttribute(tag, "href"), css);
-    return asset ? setTagAttribute(tag, "href", asset.name) : tag;
+    return asset ? setTagAttribute(tag, "href", sanitizeAssetNames ? safeFileName(asset.name) : asset.name) : tag;
   });
 
   return withStylesheets.replace(/<script\b[^>]*>/gi, (tag) => {
     const asset = findAssetForReference(getTagAttribute(tag, "src"), js);
-    return asset ? setTagAttribute(tag, "src", asset.name) : tag;
+    return asset ? setTagAttribute(tag, "src", sanitizeAssetNames ? safeFileName(asset.name) : asset.name) : tag;
   });
 }
 
@@ -87,9 +92,13 @@ function escapeAttribute(value: string) {
 }
 
 export function getProjectExportFiles(code: EditableCode): ProjectExportFile[] {
-  let html = ensureHtmlDocument(rewriteSelectedReferences(code.html, code.css, code.js));
-  const css = code.css.filter((asset) => asset.content || hasAssetReference(html, asset, "css"));
-  const js = code.js.filter((asset) => asset.content || hasAssetReference(html, asset, "js"));
+  let html = ensureHtmlDocument(rewriteSelectedReferences(code.html, code.css, code.js, true));
+  const css = code.css
+    .map((asset) => ({ ...asset, name: safeFileName(asset.name) }))
+    .filter((asset) => asset.content || hasAssetReference(html, asset, "css"));
+  const js = code.js
+    .map((asset) => ({ ...asset, name: safeFileName(asset.name) }))
+    .filter((asset) => asset.content || hasAssetReference(html, asset, "js"));
 
   const missingStyles = css.filter((asset) => !hasAssetReference(html, asset, "css"));
   const missingScripts = js.filter((asset) => !hasAssetReference(html, asset, "js"));
@@ -106,8 +115,8 @@ export function getProjectExportFiles(code: EditableCode): ProjectExportFile[] {
 
   const files: ProjectExportFile[] = [
     { name: safeFileName(code.htmlName || "index.html"), content: html, mimeType: MIME_TYPES.html },
-    ...css.map((asset) => ({ name: safeFileName(asset.name), content: asset.content, mimeType: MIME_TYPES.css })),
-    ...js.map((asset) => ({ name: safeFileName(asset.name), content: asset.content, mimeType: MIME_TYPES.js })),
+    ...css.map((asset) => ({ name: asset.name, content: asset.content, mimeType: MIME_TYPES.css })),
+    ...js.map((asset) => ({ name: asset.name, content: asset.content, mimeType: MIME_TYPES.js })),
   ];
   const names = new Set<string>();
   for (const file of files) {
