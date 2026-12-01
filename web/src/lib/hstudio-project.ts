@@ -11,6 +11,10 @@ import {
   type LayerTextSize,
   type LayerTextStyles,
   type LayerStyleId,
+  type SectionBackground,
+  type SectionBackgrounds,
+  type SectionButtonLinks,
+  type SectionButtonLink,
   type ProjectAsset,
   type ProjectContent,
   type SectionContent,
@@ -29,10 +33,11 @@ import {
   type ProjectExportFile,
 } from "@/lib/project-files";
 import { getHideableLayerIds } from "@/lib/layer-model";
+import { isSafeLinkHref } from "@/lib/safe-link";
 
 const formatName = "hstudio";
-const formatVersion = 8;
-const supportedFormatVersions = new Set([1, 2, 3, 4, 5, 6, 7, formatVersion]);
+const formatVersion = 9;
+const supportedFormatVersions = new Set([1, 2, 3, 4, 5, 6, 7, 8, formatVersion]);
 const manifestPath = "manifest.json";
 const maxAssetBytes = 20 * 1024 * 1024;
 const maxArchiveBytes = 100 * 1024 * 1024;
@@ -47,6 +52,7 @@ const sectionAlignmentValues = new Set<SectionTextAlignment>(["left", "center", 
 const sectionSpacingValues = new Set<SectionSpacing>(["compact", "comfortable", "spacious"]);
 const layerTextColorValues = new Set<LayerTextColor>(["ink", "muted", "accent", "light"]);
 const layerTextSizeValues = new Set<LayerTextSize>(["small", "normal", "large"]);
+const sectionBackgroundValues = new Set<SectionBackground>(["paper", "ink", "accent"]);
 const deviceIds = new Set<Device>(["desktop", "tablet", "phone"]);
 const visualModes = new Set(["suggested", "blank"]);
 const codeModes = new Set<EditorMode>(["visual", "code"]);
@@ -122,9 +128,50 @@ function validateVisualState(value: unknown, version: number): VisualEditorState
     throw new Error("Il progetto contiene livelli bloccati non validi.");
   }
 
+  const activeSections = new Set(sections as SectionId[]);
+  const sectionBackgrounds: SectionBackgrounds = {};
+  const sourceBackgrounds = version >= 9 ? value.sectionBackgrounds : {};
+  if (version >= 9 && !isRecord(sourceBackgrounds)) {
+    throw new Error("Il progetto contiene sfondi di sezione non validi.");
+  } else if (isRecord(sourceBackgrounds)) {
+    for (const [sectionId, background] of Object.entries(sourceBackgrounds)) {
+      if (
+        !activeSections.has(sectionId as SectionId) ||
+        typeof background !== "string" ||
+        !sectionBackgroundValues.has(background as SectionBackground)
+      ) {
+        throw new Error("Il progetto contiene sfondi di sezione non validi.");
+      }
+      sectionBackgrounds[sectionId as SectionId] = background as SectionBackground;
+    }
+  }
+
+  const sectionButtonLinks: SectionButtonLinks = {};
+  const sourceButtonLinks = version >= 9 ? value.sectionButtonLinks : {};
+  if (version >= 9 && !isRecord(sourceButtonLinks)) {
+    throw new Error("Il progetto contiene collegamenti dei pulsanti non validi.");
+  } else if (isRecord(sourceButtonLinks)) {
+    for (const [sectionId, linkValue] of Object.entries(sourceButtonLinks)) {
+      if (
+        !activeSections.has(sectionId as SectionId) ||
+        !sectionDefinitions[sectionId as SectionId].fields.some((field) => field === "button") ||
+        !isRecord(linkValue) ||
+        Object.keys(linkValue).length !== 2 ||
+        typeof linkValue.href !== "string" ||
+        !isSafeLinkHref(linkValue.href) ||
+        typeof linkValue.openInNewTab !== "boolean"
+      ) {
+        throw new Error("Il progetto contiene collegamenti dei pulsanti non validi.");
+      }
+      sectionButtonLinks[sectionId as SectionId] = {
+        href: linkValue.href.trim(),
+        openInNewTab: linkValue.openInNewTab,
+      } satisfies SectionButtonLink;
+    }
+  }
+
   const parsedSectionAlignments: SectionAlignmentOverrides = {};
   const parsedSectionSpacings: SectionSpacingOverrides = {};
-  const activeSections = new Set(sections as SectionId[]);
   if (version >= 3 && !isRecord(value.sectionAlignments)) {
     throw new Error("Il progetto contiene allineamenti di sezione non validi.");
   } else if (version >= 3 && isRecord(value.sectionAlignments)) {
@@ -252,6 +299,8 @@ function validateVisualState(value: unknown, version: number): VisualEditorState
     hiddenLayerIds: hiddenLayerIds as string[],
     lockedLayerIds: lockedLayerIds as string[],
     sectionAlignments: parsedSectionAlignments,
+    sectionBackgrounds,
+    sectionButtonLinks,
     sectionSpacings: parsedSectionSpacings,
     sectionFieldOrders: parsedSectionFieldOrders,
     layerTextStyles: parsedLayerTextStyles,

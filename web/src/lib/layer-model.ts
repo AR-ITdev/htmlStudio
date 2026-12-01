@@ -2,6 +2,8 @@ import {
   fieldLabels,
   sectionDefinitions,
   type SectionAlignmentOverrides,
+  type SectionBackgrounds,
+  type SectionButtonLinks,
   type SectionFieldOrders,
   type SectionSpacingOverrides,
   type ContentKey,
@@ -112,6 +114,30 @@ export function pruneSectionSpacings(
   for (const sectionId of sections) {
     const spacing = sectionSpacings[sectionId];
     if (spacing) retained[sectionId] = spacing;
+  }
+  return retained;
+}
+
+export function pruneSectionBackgrounds(
+  sectionBackgrounds: SectionBackgrounds,
+  sections: SectionId[],
+) {
+  const retained: SectionBackgrounds = {};
+  for (const sectionId of sections) {
+    const background = sectionBackgrounds[sectionId];
+    if (background) retained[sectionId] = background;
+  }
+  return retained;
+}
+
+export function pruneSectionButtonLinks(
+  sectionButtonLinks: SectionButtonLinks,
+  sections: SectionId[],
+) {
+  const retained: SectionButtonLinks = {};
+  for (const sectionId of sections) {
+    const link = sectionButtonLinks[sectionId];
+    if (link) retained[sectionId] = link;
   }
   return retained;
 }

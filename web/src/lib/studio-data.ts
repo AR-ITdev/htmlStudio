@@ -65,6 +65,10 @@ export type SectionAlignmentOverrides = Partial<
 export type SectionSpacingOverrides = Partial<
   Record<SectionId, Partial<Record<Device, SectionSpacing>>>
 >;
+export type SectionBackground = "paper" | "ink" | "accent";
+export type SectionBackgrounds = Partial<Record<SectionId, SectionBackground>>;
+export type SectionButtonLink = { href: string; openInNewTab: boolean };
+export type SectionButtonLinks = Partial<Record<SectionId, SectionButtonLink>>;
 export type SectionFieldOrders = Partial<Record<SectionId, ContentKey[]>>;
 export type LayerTextColor = "ink" | "muted" | "accent" | "light";
 export type LayerTextSize = "small" | "normal" | "large";
@@ -87,6 +91,8 @@ export type VisualEditorState = {
   hiddenLayerIds: string[];
   lockedLayerIds: string[];
   sectionAlignments: SectionAlignmentOverrides;
+  sectionBackgrounds: SectionBackgrounds;
+  sectionButtonLinks: SectionButtonLinks;
   sectionSpacings: SectionSpacingOverrides;
   sectionFieldOrders: SectionFieldOrders;
   layerTextStyles: LayerTextStyles;

@@ -14,6 +14,8 @@ import {
   type ProjectAsset,
   type ProjectContent,
   type SectionId,
+  type SectionBackgrounds,
+  type SectionButtonLinks,
   type SectionTextAlignment,
   type Theme,
 } from "@/lib/studio-data";
@@ -26,6 +28,8 @@ type PreviewInput = {
   layerTextStyles: LayerTextStyles;
   layout: Layout;
   sectionAlignments: SectionAlignmentOverrides;
+  sectionBackgrounds: SectionBackgrounds;
+  sectionButtonLinks: SectionButtonLinks;
   sectionFieldOrders: SectionFieldOrders;
   sectionSpacings: SectionSpacingOverrides;
   sections: SectionId[];
@@ -133,6 +137,8 @@ function createPageMarkup({
   content,
   hiddenLayerIds,
   layout,
+  sectionBackgrounds,
+  sectionButtonLinks,
   sectionFieldOrders,
   sections,
   theme,
@@ -165,7 +171,9 @@ function createPageMarkup({
           : "";
       const buttonMarkup =
         definition.fields.some((field) => field === "button") && !hidden.has(`element:${sectionId}:button`)
-          ? `<button type="button" data-layer-id="element:${sectionId}:button">${escapeHtml(button)}</button>`
+          ? sectionButtonLinks[sectionId]
+            ? `<a class="preview-button" href="${escapeHtml(sectionButtonLinks[sectionId].href)}"${sectionButtonLinks[sectionId].openInNewTab ? ' target="_blank" rel="noopener noreferrer"' : ""} data-layer-id="element:${sectionId}:button">${escapeHtml(button)}</a>`
+            : `<button type="button" data-layer-id="element:${sectionId}:button">${escapeHtml(button)}</button>`
           : "";
       const fieldMarkup: Record<ContentKey, string> = {
         title: titleMarkup,
@@ -176,7 +184,9 @@ function createPageMarkup({
         .map((field) => fieldMarkup[field])
         .join("");
 
-      return `<section class="${className}" data-section-id="${sectionId}" data-layer-id="section:${sectionId}"><span class="preview-section-kicker">${escapeHtml(kicker)}</span>${orderedContent}</section>`;
+      const background = sectionBackgrounds[sectionId];
+      const backgroundAttribute = background ? ` data-section-background="${background}"` : "";
+      return `<section class="${className}" data-section-id="${sectionId}" data-layer-id="section:${sectionId}"${backgroundAttribute}><span class="preview-section-kicker">${escapeHtml(kicker)}</span>${orderedContent}</section>`;
     })
     .join("");
   const emptyMarkup = sections.length
@@ -253,8 +263,9 @@ function createResponsiveSectionStyleCss(
 
 function pageCss(input: PreviewInput) {
   const page = createPageMarkup(input);
-  const css = `:root{--preview-ink:${page.colors.ink};--preview-accent:${page.colors.accent};--preview-paper:${page.colors.paper};--preview-gap:${page.spacing}}*{box-sizing:border-box}html{font-family:Arial,Helvetica,sans-serif}body{margin:0;color:#263d4a;background:var(--preview-paper);line-height:1.55}.preview-site-header,.preview-site-footer{display:flex;min-height:52px;align-items:center;justify-content:space-between;gap:12px;padding:12px 22px;border-bottom:1px solid rgba(36,70,91,.12)}.preview-site-header strong,.preview-site-footer strong{overflow:hidden;color:var(--preview-ink);font-family:Georgia,serif;font-size:14px;text-overflow:ellipsis;white-space:nowrap}.preview-site-header nav{display:flex;gap:16px;color:#78838a;font-size:11px}.preview-content{display:grid;gap:var(--preview-gap);padding:20px}.preview-section{padding:24px;border:1px solid rgba(36,70,91,.11);background:rgba(255,255,255,.55)}.preview-hero{display:flex;min-height:250px;flex-direction:column;align-items:flex-start;justify-content:center;padding:36px;background:var(--preview-ink);color:#fff}.preview-section-kicker{display:block;color:#94772e;font-size:10px;font-weight:800;letter-spacing:.12em;text-transform:uppercase}.preview-hero .preview-section-kicker{color:var(--preview-accent)}.preview-section h2{max-width:90%;margin:8px 0 0;color:var(--preview-ink);font-family:Georgia,serif;font-size:clamp(22px,4vw,36px);font-weight:500;letter-spacing:-.04em;line-height:1.1}.preview-hero h2{color:#fff;font-size:clamp(30px,5vw,48px)}.preview-section p{max-width:540px;margin:10px 0 0;color:#73818a;font-size:14px;line-height:1.7;white-space:pre-wrap}.preview-hero p{color:#d4dbe0}.preview-section button{min-height:38px;margin-top:16px;padding:0 16px;border:0;color:#192f40;background:var(--preview-accent);font-size:12px;font-weight:750}.preview-placeholder{color:#9aa2a6!important;font-style:italic}.preview-site-footer{border-top:1px solid rgba(36,70,91,.12);border-bottom:0;color:#8b969a;font-size:10px}.preview-site-footer strong{font-family:Arial,Helvetica,sans-serif;font-size:10px}.preview-empty{min-height:250px}.preview-empty p{color:#73818a}@media(max-width:520px){.preview-site-header,.preview-site-footer{padding-inline:13px}.preview-site-header nav{gap:8px;font-size:9px}.preview-content{padding:12px}.preview-section{padding:16px}.preview-hero{min-height:200px;padding:20px}.preview-section h2{font-size:24px}.preview-hero h2{font-size:30px}}`;
-  return `${css}${createResponsiveSectionStyleCss(input.sectionAlignments, input.sectionSpacings)}${createLayerTextStyleRules(input.layerTextStyles)}`;
+  const css = `:root{--preview-ink:${page.colors.ink};--preview-accent:${page.colors.accent};--preview-paper:${page.colors.paper};--preview-gap:${page.spacing}}*{box-sizing:border-box}html{font-family:Arial,Helvetica,sans-serif}body{margin:0;color:#263d4a;background:var(--preview-paper);line-height:1.55}.preview-site-header,.preview-site-footer{display:flex;min-height:52px;align-items:center;justify-content:space-between;gap:12px;padding:12px 22px;border-bottom:1px solid rgba(36,70,91,.12)}.preview-site-header strong,.preview-site-footer strong{overflow:hidden;color:var(--preview-ink);font-family:Georgia,serif;font-size:14px;text-overflow:ellipsis;white-space:nowrap}.preview-site-header nav{display:flex;gap:16px;color:#78838a;font-size:11px}.preview-content{display:grid;gap:var(--preview-gap);padding:20px}.preview-section{padding:24px;border:1px solid rgba(36,70,91,.11);background:rgba(255,255,255,.55)}.preview-hero{display:flex;min-height:250px;flex-direction:column;align-items:flex-start;justify-content:center;padding:36px;background:var(--preview-ink);color:#fff}.preview-section-kicker{display:block;color:#94772e;font-size:10px;font-weight:800;letter-spacing:.12em;text-transform:uppercase}.preview-hero .preview-section-kicker{color:var(--preview-accent)}.preview-section h2{max-width:90%;margin:8px 0 0;color:var(--preview-ink);font-family:Georgia,serif;font-size:clamp(22px,4vw,36px);font-weight:500;letter-spacing:-.04em;line-height:1.1}.preview-hero h2{color:#fff;font-size:clamp(30px,5vw,48px)}.preview-section p{max-width:540px;margin:10px 0 0;color:#73818a;font-size:14px;line-height:1.7;white-space:pre-wrap}.preview-hero p{color:#d4dbe0}.preview-section button,.preview-section .preview-button{display:inline-flex;min-height:38px;align-items:center;margin-top:16px;padding:0 16px;border:0;color:var(--section-button-foreground,var(--section-text-color,#192f40));background:var(--section-button-background,var(--preview-accent));font-size:12px;font-weight:750;text-decoration:none}.preview-placeholder{color:#9aa2a6!important;font-style:italic}.preview-site-footer{border-top:1px solid rgba(36,70,91,.12);border-bottom:0;color:#8b969a;font-size:10px}.preview-site-footer strong{font-family:Arial,Helvetica,sans-serif;font-size:10px}.preview-empty{min-height:250px}.preview-empty p{color:#73818a}@media(max-width:520px){.preview-site-header,.preview-site-footer{padding-inline:13px}.preview-site-header nav{gap:8px;font-size:9px}.preview-content{padding:12px}.preview-section{padding:16px}.preview-hero{min-height:200px;padding:20px}.preview-section h2{font-size:24px}.preview-hero h2{font-size:30px}}`;
+  const backgroundRules = `[data-section-background="paper"]{background:var(--preview-paper);--section-text-color:var(--preview-ink);--section-button-background:var(--preview-accent);--section-button-foreground:var(--preview-ink)}[data-section-background="paper"] .preview-section-kicker{color:var(--preview-ink)}[data-section-background="ink"]{background:var(--preview-ink);--section-text-color:#fff;--section-button-background:var(--preview-accent);--section-button-foreground:var(--preview-ink)}[data-section-background="ink"] .preview-section-kicker{color:var(--preview-accent)}[data-section-background="accent"]{background:var(--preview-accent);--section-text-color:var(--preview-ink);--section-button-background:var(--preview-paper);--section-button-foreground:var(--preview-ink)}[data-section-background="accent"] .preview-section-kicker{color:var(--preview-ink)}`;
+  return `${css}${backgroundRules}${createResponsiveSectionStyleCss(input.sectionAlignments, input.sectionSpacings)}${createLayerTextStyleRules(input.layerTextStyles)}`;
 }
 
 function ensureDocument(html: string) {

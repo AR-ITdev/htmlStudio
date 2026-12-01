@@ -24,7 +24,7 @@ Tracciare fino a 50 modifiche a contenuti, attività, sezioni, palette e spaziat
 
 Issue [#10 — Formato `.hstudio`](https://github.com/AR-ITdev/htmlStudio/issues/10).
 
-Implementata inizialmente nella versione 1; il formato corrente è v8, con migrazioni compatibili, validazione di percorsi e contenuti, limiti compressi/decompressi e rifiuto degli archivi non validi senza sostituire il progetto corrente. La v8 persiste il blocco dei livelli. Specifica e verifiche sono in `.specs/specs/editor-project-format.md`.
+Implementata inizialmente nella versione 1; il formato corrente è v9, con migrazioni compatibili, validazione di percorsi e contenuti, limiti compressi/decompressi e rifiuto degli archivi non validi senza sostituire il progetto corrente. La v8 persiste i blocchi; la v9 aggiunge sfondi e collegamenti contestuali. Specifica e verifiche sono in `.specs/specs/editor-project-format.md`.
 
 ### 3. Livelli responsive e modifica singola e bulk
 
@@ -39,6 +39,8 @@ Implementazione in corso: selezione multipla tra sezioni ed elementi, controlli 
 Issue [#11 — Controlli visuali per link e sezioni](https://github.com/AR-ITdev/htmlStudio/issues/11).
 
 Modificare dal canvas destinazioni dei link, sfondi e spaziatura usando la selezione e i livelli della fase 3; mantenere testo e nome accessibile modificabili direttamente. Le immagini saranno collegate tramite la libreria asset della fase 5. Dipende da #10 e #16.
+
+Implementazione completata: controlli contestuali per URL sicuri e comportamento dei pulsanti, sfondi di sezione basati sui ruoli della palette e spaziatura responsive. Il formato `.hstudio` v9 persiste sfondi e collegamenti e migra le versioni precedenti.
 
 ### 5. Libreria di immagini e risorse
 

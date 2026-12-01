@@ -31,6 +31,7 @@ import {
   type LayerTextSize,
   type LayerTextStyle,
   type SectionAlignmentOverrides,
+  type SectionBackground,
   type SectionSpacing,
   type StartMode,
   type Layout,
@@ -53,6 +54,8 @@ import {
   pruneLockedLayerIds,
   pruneLayerTextStyles,
   pruneSectionAlignments,
+  pruneSectionBackgrounds,
+  pruneSectionButtonLinks,
   pruneSectionFieldOrders,
   pruneSectionSpacings,
   type LayerNode,
@@ -64,6 +67,7 @@ import {
   type ProjectExportFile,
 } from "@/lib/project-files";
 import { createHstudioArchive, readHstudioProject } from "@/lib/hstudio-project";
+import { isSafeLinkHref } from "@/lib/safe-link";
 import styles from "./StudioApp.module.css";
 
 type Panel = "activity" | "structure" | "appearance" | "layers" | "code" | "export";
@@ -103,6 +107,7 @@ type IconName =
   | "unlock";
 
 const maxHistoryEntries = 50;
+const invalidLinkMessage = "Usa un URL http/https, mailto o tel oppure un percorso o un'ancora locale validi.";
 const layerTextColorCss: Record<LayerTextColor, string> = {
   ink: "var(--preview-ink)",
   muted: "#73818a",
@@ -126,6 +131,12 @@ const layerTextSizeOptions: { id: LayerTextSize | null; label: string }[] = [
   { id: "small", label: "Piccola" },
   { id: "normal", label: "Normale" },
   { id: "large", label: "Grande" },
+];
+const sectionBackgroundOptions: { id: SectionBackground | null; label: string }[] = [
+  { id: null, label: "Predefinito" },
+  { id: "paper", label: "Chiaro" },
+  { id: "ink", label: "Scuro" },
+  { id: "accent", label: "Accento" },
 ];
 type LayerStyleCSSProperties = CSSProperties & {
   "--section-text-color"?: string;
@@ -157,6 +168,8 @@ const initialVisualEditorState: VisualEditorState = {
   hiddenLayerIds: [],
   lockedLayerIds: [],
   sectionAlignments: {},
+  sectionBackgrounds: {},
+  sectionButtonLinks: {},
   sectionSpacings: {},
   sectionFieldOrders: {},
   layerTextStyles: {},
@@ -486,6 +499,7 @@ function InlineText({
   style,
   selected = false,
   locked = false,
+  link,
   onSelect,
   onCommit,
 }: {
@@ -498,10 +512,11 @@ function InlineText({
   style?: LayerStyleCSSProperties;
   selected?: boolean;
   locked?: boolean;
+  link?: { href: string; openInNewTab: boolean };
   onSelect?: () => void;
   onCommit: (value: string) => void;
 }) {
-  function selectPlaceholder(element: HTMLSpanElement) {
+  function selectPlaceholder(element: HTMLElement) {
     if (value || element.textContent !== placeholder) return;
     const selection = window.getSelection();
     const range = document.createRange();
@@ -510,7 +525,7 @@ function InlineText({
     selection?.addRange(range);
   }
 
-  function handleMouseDown(event: MouseEvent<HTMLSpanElement>) {
+  function handleMouseDown(event: MouseEvent<HTMLElement>) {
     if (locked) return;
     const element = event.currentTarget;
     if (value || element.textContent !== placeholder) return;
@@ -519,13 +534,13 @@ function InlineText({
     selectPlaceholder(element);
   }
 
-  function commit(event: FocusEvent<HTMLSpanElement>) {
+  function commit(event: FocusEvent<HTMLElement>) {
     if (locked) return;
     const text = event.currentTarget.innerText.replace(/\r\n/g, "\n").trimEnd();
     onCommit(text === placeholder ? "" : text);
   }
 
-  function handleKeyDown(event: KeyboardEvent<HTMLSpanElement>) {
+  function handleKeyDown(event: KeyboardEvent<HTMLElement>) {
     if (event.key === "Escape") {
       event.currentTarget.textContent = value || placeholder;
       event.currentTarget.blur();
@@ -535,7 +550,7 @@ function InlineText({
     }
   }
 
-  function pastePlainText(event: ClipboardEvent<HTMLSpanElement>) {
+  function pastePlainText(event: ClipboardEvent<HTMLElement>) {
     event.preventDefault();
     const text = event.clipboardData.getData("text/plain");
     const selection = window.getSelection();
@@ -552,39 +567,50 @@ function InlineText({
     selection.addRange(range);
   }
 
-  return (
-    <span
-      className={`${styles.inlineText}${!value ? ` ${styles.inlinePlaceholder}` : ""}${className ? ` ${className}` : ""}`}
-      contentEditable={!locked}
-      aria-readonly={locked || undefined}
-      suppressContentEditableWarning
-      role="textbox"
-      aria-label={label}
-      aria-multiline={multiline}
-      data-layer-id={layerId}
-      data-layer-kind={layerId ? "element" : undefined}
-      data-selected-layer={selected ? "true" : undefined}
-      data-layer-locked={locked ? "true" : undefined}
-      style={style}
-      onFocus={(event) => {
-        if (!locked) {
-          selectPlaceholder(event.currentTarget);
-          onSelect?.();
-        }
-      }}
-      onMouseDown={handleMouseDown}
-      onClick={(event) => {
-        if (!locked) {
-          selectPlaceholder(event.currentTarget);
-          onSelect?.();
-        }
-      }}
-      onBlur={commit}
-      onKeyDown={handleKeyDown}
-      onPaste={pastePlainText}
+  const editableTextProps = {
+    className: `${styles.inlineText}${!value ? ` ${styles.inlinePlaceholder}` : ""}${className ? ` ${className}` : ""}`,
+    contentEditable: !locked,
+    "aria-readonly": locked || undefined,
+    suppressContentEditableWarning: true,
+    role: "textbox" as const,
+    "aria-label": label,
+    "aria-multiline": multiline,
+    "data-layer-id": layerId,
+    "data-layer-kind": layerId ? "element" : undefined,
+    "data-selected-layer": selected ? "true" : undefined,
+    "data-layer-locked": locked ? "true" : undefined,
+    style,
+    onFocus: (event: FocusEvent<HTMLElement>) => {
+      if (!locked) {
+        selectPlaceholder(event.currentTarget);
+        onSelect?.();
+      }
+    },
+    onMouseDown: handleMouseDown,
+    onClick: (event: MouseEvent<HTMLElement>) => {
+      if (link) event.preventDefault();
+      if (!locked) {
+        selectPlaceholder(event.currentTarget);
+        onSelect?.();
+      }
+    },
+    onBlur: commit,
+    onKeyDown: handleKeyDown,
+    onPaste: pastePlainText,
+  };
+  const text = value || placeholder;
+
+  return link ? (
+    <a
+      {...editableTextProps}
+      href={link.href}
+      target={link.openInNewTab ? "_blank" : undefined}
+      rel={link.openInNewTab ? "noopener noreferrer" : undefined}
     >
-      {value || placeholder}
-    </span>
+      {text}
+    </a>
+  ) : (
+    <span {...editableTextProps}>{text}</span>
   );
 }
 
@@ -626,6 +652,8 @@ export function StudioApp() {
     hiddenLayerIds,
     lockedLayerIds,
     sectionAlignments,
+    sectionBackgrounds,
+    sectionButtonLinks,
     sectionSpacings,
     sectionFieldOrders,
     layerTextStyles,
@@ -660,6 +688,15 @@ export function StudioApp() {
   const [draggedSection, setDraggedSection] = useState<SectionId | null>(null);
   const [selectedLayerIds, setSelectedLayerIds] = useState(["page"]);
   const [layerMessage, setLayerMessage] = useState("");
+  const [linkDraft, setLinkDraft] = useState<{
+    sectionId: SectionId;
+    href: string;
+    openInNewTab: boolean;
+  } | null>(null);
+  const [linkValidationState, setLinkValidationState] = useState<{
+    sectionId: SectionId;
+    message: string;
+  } | null>(null);
   const [contextMenu, setContextMenu] = useState<{
     x: number;
     y: number;
@@ -713,6 +750,29 @@ export function StudioApp() {
     selectedSectionIds.length > 0 &&
     selectedSectionIds.length === selectedLayerIds.length &&
     !hasLockedSelectedLayers;
+  const selectedSectionBackgroundValues = new Set(
+    selectedSectionIds.map((sectionId) => sectionBackgrounds[sectionId] ?? "default"),
+  );
+  const selectedSectionBackground =
+    selectedSectionBackgroundValues.size === 1 ? [...selectedSectionBackgroundValues][0] : "mixed";
+  const selectedButtonSectionId =
+    selectedLayerIds.length === 1
+      ? sections.find((sectionId) => selectedLayerIds[0] === `element:${sectionId}:button`)
+      : undefined;
+  const selectedButtonLink = selectedButtonSectionId
+    ? sectionButtonLinks[selectedButtonSectionId]
+    : undefined;
+  const activeLinkDraft =
+    selectedButtonSectionId && linkDraft?.sectionId === selectedButtonSectionId
+      ? linkDraft
+      : undefined;
+  const linkHrefDraft = activeLinkDraft?.href ?? selectedButtonLink?.href ?? "";
+  const linkOpenInNewTabDraft =
+    activeLinkDraft?.openInNewTab ?? selectedButtonLink?.openInNewTab ?? false;
+  const linkValidationError =
+    selectedButtonSectionId && linkValidationState?.sectionId === selectedButtonSectionId
+      ? linkValidationState.message
+      : "";
   const selectedAlignments = new Set(
     selectedSectionIds.map((sectionId) => getSectionAlignment(sectionAlignments, sectionId, device) ?? "left"),
   );
@@ -758,13 +818,15 @@ export function StudioApp() {
               layerTextStyles,
               layout,
               sectionAlignments,
+              sectionBackgrounds,
+              sectionButtonLinks,
               sectionFieldOrders,
               sectionSpacings,
               sections,
               theme,
             }),
       ),
-    [codeMode, content, draftCode, hiddenLayerIds, layerTextStyles, layout, sectionAlignments, sectionFieldOrders, sectionSpacings, sections, selectedActivity?.label, theme],
+    [codeMode, content, draftCode, hiddenLayerIds, layerTextStyles, layout, sectionAlignments, sectionBackgrounds, sectionButtonLinks, sectionFieldOrders, sectionSpacings, sections, selectedActivity?.label, theme],
   );
   const previewWidth = `min(100%, ${previewWidthPx}px)`;
 
@@ -857,6 +919,70 @@ export function StudioApp() {
     });
   }
 
+  function updateSelectedSectionBackground(background: SectionBackground | null) {
+    if (hasLockedSelectedLayers) return;
+    if (
+      selectedSectionIds.every(
+        (sectionId) => sectionBackgrounds[sectionId] === (background ?? undefined),
+      )
+    ) {
+      return;
+    }
+
+    const nextBackgrounds = { ...sectionBackgrounds };
+    for (const sectionId of selectedSectionIds) {
+      if (background) nextBackgrounds[sectionId] = background;
+      else delete nextBackgrounds[sectionId];
+    }
+    commitVisualChange({
+      ...visualHistory.present,
+      sectionBackgrounds: nextBackgrounds,
+    });
+  }
+
+  function applySelectedButtonLink() {
+    if (!selectedButtonSectionId || hasLockedSelectedLayers) return;
+    const href = linkHrefDraft.trim();
+    if (!isSafeLinkHref(href)) {
+      setLinkValidationState({ sectionId: selectedButtonSectionId, message: invalidLinkMessage });
+      return;
+    }
+
+    const currentLink = sectionButtonLinks[selectedButtonSectionId];
+    if (
+      currentLink?.href === href &&
+      currentLink.openInNewTab === linkOpenInNewTabDraft
+    ) {
+      setLinkValidationState(null);
+      setLinkDraft(null);
+      return;
+    }
+    commitVisualChange({
+      ...visualHistory.present,
+      sectionButtonLinks: {
+        ...sectionButtonLinks,
+        [selectedButtonSectionId]: {
+          href,
+          openInNewTab: linkOpenInNewTabDraft,
+        },
+      },
+    });
+    setLinkDraft(null);
+    setLinkValidationState(null);
+  }
+
+  function removeSelectedButtonLink() {
+    if (!selectedButtonSectionId || hasLockedSelectedLayers || !selectedButtonLink) return;
+    const nextButtonLinks = { ...sectionButtonLinks };
+    delete nextButtonLinks[selectedButtonSectionId];
+    commitVisualChange({
+      ...visualHistory.present,
+      sectionButtonLinks: nextButtonLinks,
+    });
+    setLinkDraft(null);
+    setLinkValidationState(null);
+  }
+
   function updateSectionContent(sectionId: SectionId, key: ContentKey, value: string) {
     if (effectiveLockedLayerIds.has(`element:${sectionId}:${key}`)) return;
     if (content.sections[sectionId]?.[key] === value) return;
@@ -883,6 +1009,8 @@ export function StudioApp() {
       layerTextStyles,
       layout,
       sectionAlignments,
+      sectionBackgrounds,
+      sectionButtonLinks,
       sectionFieldOrders,
       sectionSpacings,
       sections,
@@ -1097,6 +1225,8 @@ export function StudioApp() {
       hiddenLayerIds: pruneHiddenLayerIds(hiddenLayerIds, nextSections),
       lockedLayerIds: pruneLockedLayerIds(lockedLayerIds, nextSections),
       sectionAlignments: pruneSectionAlignments(sectionAlignments, nextSections),
+      sectionBackgrounds: pruneSectionBackgrounds(sectionBackgrounds, nextSections),
+      sectionButtonLinks: pruneSectionButtonLinks(sectionButtonLinks, nextSections),
       sectionFieldOrders: pruneSectionFieldOrders(sectionFieldOrders, nextSections),
       sectionSpacings: pruneSectionSpacings(sectionSpacings, nextSections),
       layerTextStyles: pruneLayerTextStyles(layerTextStyles, nextSections),
@@ -1182,6 +1312,8 @@ export function StudioApp() {
       hiddenLayerIds: pruneHiddenLayerIds(hiddenLayerIds, nextSections),
       lockedLayerIds: pruneLockedLayerIds(lockedLayerIds, nextSections),
       sectionAlignments: pruneSectionAlignments(sectionAlignments, nextSections),
+      sectionBackgrounds: pruneSectionBackgrounds(sectionBackgrounds, nextSections),
+      sectionButtonLinks: pruneSectionButtonLinks(sectionButtonLinks, nextSections),
       sectionFieldOrders: pruneSectionFieldOrders(sectionFieldOrders, nextSections),
       sectionSpacings: pruneSectionSpacings(sectionSpacings, nextSections),
       layerTextStyles: pruneLayerTextStyles(layerTextStyles, nextSections),
@@ -1615,6 +1747,7 @@ export function StudioApp() {
                       )}
                       selected={selectedLayerIds.includes(`element:${sectionId}:button`)}
                       locked={effectiveLockedLayerIds.has(`element:${sectionId}:button`)}
+                      link={sectionButtonLinks[sectionId]}
                       onSelect={() => selectLayerId(`element:${sectionId}:button`)}
                       onCommit={(value) => updateSectionContent(sectionId, "button", value)}
                     />
@@ -1629,6 +1762,7 @@ export function StudioApp() {
                 data-section-id={sectionId}
                 data-layer-id={`section:${sectionId}`}
                 data-layer-kind="section"
+                data-section-background={sectionBackgrounds[sectionId]}
                 data-selected-layer={selectedLayerIds.includes(`section:${sectionId}`) ? "true" : undefined}
                 data-layer-locked={sectionLocked ? "true" : undefined}
                 style={Object.keys(sectionStyle).length ? sectionStyle : undefined}
@@ -2044,6 +2178,88 @@ export function StudioApp() {
                     </button>
                   ))}
                 </div>
+                {selectedButtonSectionId && !hasLockedSelectedLayers && (
+                  <section className={styles.linkInspector} aria-label="Collegamento del pulsante selezionato">
+                    <h4>Collegamento del pulsante · {sectionDefinitions[selectedButtonSectionId].label}</h4>
+                    <label className={styles.linkFieldLabel}>
+                      Destinazione
+                      <input
+                        className={styles.linkField}
+                        type="text"
+                        value={linkHrefDraft}
+                        placeholder="https://esempio.it"
+                        autoCapitalize="off"
+                        spellCheck={false}
+                        aria-label="Destinazione del pulsante"
+                        aria-invalid={Boolean(linkValidationError)}
+                        aria-describedby={linkValidationError ? "button-link-error" : undefined}
+                        onChange={(event) => {
+                          const value = event.currentTarget.value;
+                          setLinkDraft({
+                            sectionId: selectedButtonSectionId,
+                            href: value,
+                            openInNewTab: linkOpenInNewTabDraft,
+                          });
+                          setLinkValidationState(
+                            value.trim() && !isSafeLinkHref(value)
+                              ? { sectionId: selectedButtonSectionId, message: invalidLinkMessage }
+                              : null,
+                          );
+                        }}
+                      />
+                    </label>
+                    {linkValidationError && (
+                      <p className={styles.panelHint} id="button-link-error" role="alert">
+                        {linkValidationError}
+                      </p>
+                    )}
+                    <div className={styles.modeButtons} role="group" aria-label="Comportamento del link">
+                      <button
+                        type="button"
+                        aria-pressed={!linkOpenInNewTabDraft}
+                        disabled={!linkHrefDraft.trim() || Boolean(linkValidationError)}
+                        onClick={() => setLinkDraft({
+                          sectionId: selectedButtonSectionId,
+                          href: linkHrefDraft,
+                          openInNewTab: false,
+                        })}
+                      >
+                        Stessa scheda
+                      </button>
+                      <button
+                        type="button"
+                        aria-pressed={linkOpenInNewTabDraft}
+                        disabled={!linkHrefDraft.trim() || Boolean(linkValidationError)}
+                        onClick={() => setLinkDraft({
+                          sectionId: selectedButtonSectionId,
+                          href: linkHrefDraft,
+                          openInNewTab: true,
+                        })}
+                      >
+                        Nuova scheda
+                      </button>
+                    </div>
+                    <div className={styles.linkActions}>
+                      <button
+                        type="button"
+                        disabled={!linkHrefDraft.trim() || Boolean(linkValidationError)}
+                        onClick={applySelectedButtonLink}
+                      >
+                        Applica collegamento
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!selectedButtonLink}
+                        onClick={removeSelectedButtonLink}
+                      >
+                        Rimuovi collegamento
+                      </button>
+                    </div>
+                    <p className={styles.panelHint}>
+                      Sono accettati URL web, email, telefono e destinazioni locali; i link non vengono aperti nell&apos;anteprima.
+                    </p>
+                  </section>
+                )}
                 {canEditSelectedLayerStyles && (
                   <>
                     <h4>Colore del testo nei livelli selezionati</h4>
@@ -2086,6 +2302,24 @@ export function StudioApp() {
                 )}
                 {selectedLayersAreSections && (
                   <>
+                    <h4>Sfondo delle sezioni selezionate</h4>
+                    <div className={`${styles.modeButtons} ${styles.alignmentOptions}`} role="group" aria-label="Sfondo delle sezioni">
+                      {sectionBackgroundOptions.map((item) => (
+                        <button
+                          key={item.id ?? "default"}
+                          type="button"
+                          aria-pressed={selectedSectionBackground === (item.id ?? "default")}
+                          onClick={() => updateSelectedSectionBackground(item.id)}
+                        >
+                          {item.label}
+                        </button>
+                      ))}
+                    </div>
+                    {selectedSectionBackgroundValues.size > 1 && (
+                      <p className={styles.panelHint} role="status">
+                        Sfondi diversi nelle sezioni selezionate. Scegli un valore per uniformarle.
+                      </p>
+                    )}
                     <h4>
                       Allineamento delle sezioni selezionate · {devices.find((item) => item.id === device)?.label}
                     </h4>

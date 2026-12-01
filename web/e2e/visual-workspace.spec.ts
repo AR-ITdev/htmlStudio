@@ -920,6 +920,110 @@ test("migrates version 7 projects with no locked layers", async ({ page }) => {
     .toHaveAttribute("aria-pressed", "false");
 });
 
+test("migrates version 8 projects with default contextual controls", async ({ page }) => {
+  await page.goto("/studio");
+  const legacyManifest = {
+    format: "hstudio",
+    version: 8,
+    mode: "visual",
+    visual: {
+      activity: "",
+      startMode: "suggested",
+      sections: ["hero"],
+      hiddenLayerIds: [],
+      lockedLayerIds: [],
+      sectionAlignments: {},
+      sectionSpacings: {},
+      sectionFieldOrders: { hero: ["title", "body", "button"] },
+      layerTextStyles: {},
+      content: { brand: "", sections: {} },
+      theme: "navy",
+      layout: "spacious",
+    },
+    code: {
+      html: { name: "index.html", path: "files/html/main.html" },
+      css: [],
+      js: [],
+    },
+  };
+  const archive = zipSync({
+    "manifest.json": strToU8(JSON.stringify(legacyManifest)),
+    "files/html/main.html": strToU8("<!doctype html><html><body></body></html>"),
+  });
+  await page.getByLabel("Seleziona un progetto .hstudio").setInputFiles({
+    name: "legacy-v8.hstudio",
+    mimeType: "application/zip",
+    buffer: Buffer.from(archive),
+  });
+
+  await expect(page.getByRole("status").filter({ hasText: 'Progetto "legacy-v8.hstudio" aperto.' }))
+    .toBeVisible();
+  await expect(page.locator('[data-section-id="hero"]')).not.toHaveAttribute("data-section-background");
+  await expect(page.locator('[data-layer-id="element:hero:button"]')).toHaveJSProperty("tagName", "SPAN");
+});
+
+test("edits contextual section backgrounds and button links and persists them in .hstudio", async ({ page }) => {
+  await page.goto("/studio");
+  await page.getByRole("button", { name: "Livelli" }).click();
+  const layers = page.getByRole("complementary", { name: "Livelli" });
+  await layers.getByRole("button", { name: "Presentazione dell'attività", exact: true }).click();
+  await layers.getByRole("button", { name: "Servizi o prodotti", exact: true })
+    .click({ modifiers: ["ControlOrMeta"] });
+  await page.getByRole("button", { name: "Aspetto" }).click();
+
+  const backgroundGroup = page.getByRole("group", { name: "Sfondo delle sezioni" });
+  await backgroundGroup.getByRole("button", { name: "Scuro" }).click();
+  await expect(page.locator('[data-section-id="about"]')).toHaveAttribute("data-section-background", "ink");
+  await expect(page.locator('[data-section-id="services"]')).toHaveAttribute("data-section-background", "ink");
+  await expect(page.locator('[data-section-id="about"] h2')).toHaveCSS("color", "rgb(255, 255, 255)");
+
+  await page.getByRole("button", { name: "Livelli" }).click();
+  await layers.getByRole("button", { name: "Testo del pulsante · Apertura · titolo e pulsante", exact: true })
+    .click();
+  await page.getByRole("button", { name: "Aspetto" }).click();
+  const destination = page.getByRole("textbox", { name: "Destinazione del pulsante" });
+  await destination.fill("javascript:alert(1)");
+  await expect(page.locator("#button-link-error")).toHaveText(
+    "Usa un URL http/https, mailto o tel oppure un percorso o un'ancora locale validi.",
+  );
+  await expect(page.getByRole("button", { name: "Applica collegamento" })).toBeDisabled();
+
+  await destination.fill("https://example.test/reserve");
+  const linkBehavior = page.getByRole("group", { name: "Comportamento del link" });
+  await linkBehavior.getByRole("button", { name: "Nuova scheda" }).click();
+  await page.getByRole("button", { name: "Applica collegamento" }).click();
+  const previewLink = page.locator('[data-layer-id="element:hero:button"]');
+  await expect(previewLink).toHaveAttribute("href", "https://example.test/reserve");
+  await expect(previewLink).toHaveAttribute("target", "_blank");
+  await expect(previewLink).toHaveAttribute("rel", "noopener noreferrer");
+  const editorUrl = page.url();
+  await previewLink.click({ force: true });
+  await expect(page).toHaveURL(editorUrl);
+
+  await page.getByRole("button", { name: "Esporta progetto" }).click();
+  const projectPromise = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Salva progetto modificabile (.hstudio)" }).click();
+  const project = await projectPromise;
+  const projectPath = await project.path();
+  if (!projectPath) throw new Error("Il file progetto scaricato non è disponibile per il test.");
+  await page.getByLabel("Seleziona un progetto .hstudio").setInputFiles({
+    name: project.suggestedFilename(),
+    mimeType: "application/zip",
+    buffer: await readFile(projectPath),
+  });
+
+  await expect(page.locator('[data-section-id="about"]')).toHaveAttribute("data-section-background", "ink");
+  await expect(page.locator('[data-section-id="services"]')).toHaveAttribute("data-section-background", "ink");
+  await expect(page.locator('[data-layer-id="element:hero:button"]')).toHaveAttribute("target", "_blank");
+  await page.getByRole("button", { name: "Apri modalità codice" }).click();
+  await expect(page.getByLabel("HTML · index.html"))
+    .toHaveValue(/href="https:\/\/example\.test\/reserve" target="_blank" rel="noopener noreferrer"/);
+  await expect(page.getByLabel("HTML · index.html"))
+    .toHaveValue(/data-section-background="ink"/);
+  await expect(page.getByLabel("CSS · styles.css"))
+    .toHaveValue(/\[data-section-background="ink"\]\{background:var\(--preview-ink\)/);
+});
+
 test("reorders page sections by dragging in the canvas", async ({ page }) => {
   await page.goto("/studio");
 
@@ -1212,6 +1316,57 @@ for (const invalidLockCase of [
     await expect(page.getByText("Modifiche non salvate")).toBeVisible();
   });
 }
+
+test("rejects unsafe button links in .hstudio projects without replacing unsaved work", async ({ page }) => {
+  await page.goto("/studio");
+
+  const title = page.getByRole("textbox", { name: "Titolo · Apertura · titolo e pulsante" });
+  await title.click();
+  await page.keyboard.insertText("Modifica da preservare");
+  await page.getByRole("button", { name: "Esporta progetto" }).click();
+  await expect(page.getByText("Modifiche non salvate")).toBeVisible();
+  const invalidManifest = {
+    format: "hstudio",
+    version: 9,
+    mode: "visual",
+    visual: {
+      activity: "",
+      startMode: "suggested",
+      sections: ["hero"],
+      hiddenLayerIds: [],
+      lockedLayerIds: [],
+      sectionAlignments: {},
+      sectionSpacings: {},
+      sectionFieldOrders: { hero: ["title", "body", "button"] },
+      layerTextStyles: {},
+      sectionBackgrounds: {},
+      sectionButtonLinks: { hero: { href: "javascript:alert(1)", openInNewTab: false } },
+      content: { brand: "", sections: {} },
+      theme: "navy",
+      layout: "spacious",
+    },
+    code: {
+      html: { name: "index.html", path: "files/html/main.html" },
+      css: [],
+      js: [],
+    },
+  };
+  const archive = zipSync({
+    "manifest.json": strToU8(JSON.stringify(invalidManifest)),
+    "files/html/main.html": strToU8("<!doctype html><html><body></body></html>"),
+  });
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.getByLabel("Seleziona un progetto .hstudio").setInputFiles({
+    name: "collegamento-non-valido.hstudio",
+    mimeType: "application/zip",
+    buffer: Buffer.from(archive),
+  });
+
+  await expect(page.getByText("Il progetto contiene collegamenti dei pulsanti non validi.", { exact: true }))
+    .toBeVisible();
+  await expect(title).toHaveText("Modifica da preservare");
+  await expect(page.getByText("Modifiche non salvate")).toBeVisible();
+});
 
 test("rejects a .hstudio entry exceeding the compressed per-file limit", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== "chrome", "La fixture compressa da 20 MiB viene eseguita solo in Chrome.");

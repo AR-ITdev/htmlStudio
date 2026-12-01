@@ -98,6 +98,8 @@
 .iconButton:focus-visible,
 .activityOption:focus-visible,
 .modeButtons button:focus-visible,
+.linkActions button:focus-visible,
+.linkField:focus-visible,
 .addSectionGrid button:focus-visible,
 .themeOptions button:focus-visible,
 .layerTreeButton:focus-visible,
@@ -346,6 +348,27 @@
   background: var(--preview-ink);
 }
 
+.previewSection[data-section-background="paper"] {
+  --section-text-color: var(--preview-ink);
+  --section-button-background: var(--preview-accent);
+  --section-button-foreground: var(--preview-ink);
+  background: var(--preview-paper);
+}
+
+.previewSection[data-section-background="ink"] {
+  --section-text-color: #fff;
+  --section-button-background: var(--preview-accent);
+  --section-button-foreground: var(--preview-ink);
+  background: var(--preview-ink);
+}
+
+.previewSection[data-section-background="accent"] {
+  --section-text-color: var(--preview-ink);
+  --section-button-background: var(--preview-paper);
+  --section-button-foreground: var(--preview-ink);
+  background: var(--preview-accent);
+}
+
 .previewPage[data-layout="compact"] .previewHero {
   min-height: 220px;
   padding: 25px;
@@ -366,6 +389,15 @@
 }
 
 .previewHero .sectionKicker {
+  color: var(--preview-accent);
+}
+
+.previewSection[data-section-background="paper"] .sectionKicker,
+.previewSection[data-section-background="accent"] .sectionKicker {
+  color: var(--preview-ink);
+}
+
+.previewSection[data-section-background="ink"] .sectionKicker {
   color: var(--preview-accent);
 }
 
@@ -405,10 +437,16 @@
   align-items: center;
   margin-top: 18px;
   padding: 0 16px;
-  color: var(--element-text-color, var(--section-text-color, #192f40));
-  background: var(--preview-accent);
+  color: var(--element-text-color, var(--section-button-foreground, var(--section-text-color, #192f40)));
+  background: var(--section-button-background, var(--preview-accent));
   font-size: calc(12px * var(--element-font-scale, var(--section-font-scale, 1)));
   font-weight: 750;
+  text-decoration: none;
+}
+
+.previewButton:focus-visible {
+  outline: 2px solid #ca9f32;
+  outline-offset: 3px;
 }
 
 .previewTitle,
@@ -665,7 +703,51 @@
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
+.linkInspector {
+  margin-top: 16px;
+  padding-top: 10px;
+  border-top: 1px solid #30333a;
+}
+
+.linkFieldLabel {
+  display: block;
+  margin-top: 9px;
+  color: #e1c66d;
+  font-size: 9px;
+  font-weight: 700;
+}
+
+.linkField {
+  display: block;
+  width: 100%;
+  min-height: 36px;
+  margin-top: 6px;
+  padding: 7px 9px;
+  border: 1px solid #3b3e45;
+  border-radius: 4px;
+  color: #d1d2cf;
+  background: #101216;
+  font-size: 10px;
+}
+
+.linkField[aria-invalid="true"] {
+  border-color: #d47c6d;
+}
+
+.linkActions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.linkActions button:disabled {
+  cursor: not-allowed;
+  opacity: .5;
+}
+
 .modeButtons button,
+.linkActions button,
 .themeOptions button,
 .addSectionGrid button,
 .codeAssetActions button,
@@ -684,6 +766,7 @@
 
 .modeButtons button:hover,
 .modeButtons button[aria-pressed="true"],
+.linkActions button:hover:not(:disabled),
 .themeOptions button:hover,
 .themeOptions button[aria-pressed="true"] {
   border-color: #ac9148;
