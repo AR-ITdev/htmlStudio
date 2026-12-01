@@ -1,4 +1,8 @@
-import { findAssetForReference, getTagAttribute } from "@/lib/preview-document";
+import {
+  findAssetForReference,
+  getTagAttribute,
+  injectIntoDocumentSection,
+} from "@/lib/preview-document";
 import type { EditableCode, ProjectAsset } from "@/lib/studio-data";
 
 export type ProjectExportFile = {
@@ -72,14 +76,6 @@ function hasAssetReference(html: string, asset: ProjectAsset, kind: "css" | "js"
   return tags.some((tag) => findAssetForReference(getTagAttribute(tag, attribute), [asset]));
 }
 
-function injectBeforeClosingTag(html: string, tag: "head" | "body", markup: string) {
-  if (!markup) return html;
-  const closingTag = new RegExp(`</${tag}>`, "i");
-  return closingTag.test(html)
-    ? html.replace(closingTag, `${markup}</${tag}>`)
-    : html.replace(new RegExp(`<${tag}\\b[^>]*>`, "i"), `$&${markup}`);
-}
-
 function safeFileName(fileName: string) {
   const safeName = fileName
     .replace(/[\\/:*?"<>|\u0000-\u001f]/g, "_")
@@ -103,12 +99,12 @@ export function getProjectExportFiles(code: EditableCode): ProjectExportFile[] {
 
   const missingStyles = css.filter((asset) => !hasAssetReference(html, asset, "css"));
   const missingScripts = js.filter((asset) => !hasAssetReference(html, asset, "js"));
-  html = injectBeforeClosingTag(
+  html = injectIntoDocumentSection(
     html,
     "head",
     missingStyles.map((asset) => `<link rel="stylesheet" href="${escapeAttribute(safeFileName(asset.name))}">`).join(""),
   );
-  html = injectBeforeClosingTag(
+  html = injectIntoDocumentSection(
     html,
     "body",
     missingScripts.map((asset) => `<script src="${escapeAttribute(safeFileName(asset.name))}"></script>`).join(""),

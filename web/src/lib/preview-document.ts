@@ -111,6 +111,21 @@ function ensureDocument(html: string) {
   return document;
 }
 
+export function injectIntoDocumentSection(html: string, tag: "head" | "body", markup: string) {
+  if (!markup) return html;
+  const closingTag = new RegExp(`</${tag}>`, "i");
+  if (closingTag.test(html)) return html.replace(closingTag, `${markup}</${tag}>`);
+
+  if (tag === "body") {
+    const closingHtml = /<\/html>/i;
+    return closingHtml.test(html)
+      ? html.replace(closingHtml, `${markup}</body></html>`)
+      : `${html}${markup}</body></html>`;
+  }
+
+  return html.replace(new RegExp(`<${tag}\\b[^>]*>`, "i"), `$&${markup}`);
+}
+
 function addPreviewPolicy(html: string, css: string, js: string) {
   const document = ensureDocument(html);
   const headContent = `<meta http-equiv="Content-Security-Policy" content="${previewCsp}"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style>`;
@@ -184,7 +199,7 @@ export function createCodePreviewDocument(code: EditableCode) {
     .map((asset) => `<script>${asset.content.replace(/<\/script/gi, "<\\/script")}</script>`)
     .join("");
 
-  document = document.replace(/<\/head>/i, `${remainingStyles}</head>`);
-  document = document.replace(/<\/body>/i, `${remainingScripts}</body>`);
+  document = injectIntoDocumentSection(document, "head", remainingStyles);
+  document = injectIntoDocumentSection(document, "body", remainingScripts);
   return addPreviewPolicy(document, "", "");
 }
