@@ -602,6 +602,27 @@ test("reorders page sections by dragging in the canvas", async ({ page }) => {
   expect(order.slice(0, 2)).toEqual(["about", "hero"]);
 });
 
+test("reorders page sections from the structure panel using the keyboard", async ({ page }) => {
+  await page.goto("/studio");
+  await page.getByRole("button", { name: "Struttura" }).click();
+
+  const moveAboutUp = page.getByRole("button", {
+    name: "Sposta Presentazione dell'attività in alto",
+  });
+  await moveAboutUp.press("Enter");
+
+  const sectionOrder = () =>
+    page.locator("[data-section-id]").evaluateAll((elements) =>
+      elements.map((element) => element.getAttribute("data-section-id")),
+    );
+  await expect.poll(sectionOrder).toEqual(["about", "hero", "services", "contact"]);
+
+  await page.getByRole("button", { name: "Annulla" }).click();
+  await expect.poll(sectionOrder).toEqual(["hero", "about", "services", "contact"]);
+  await page.getByRole("button", { name: "Ripristina", exact: true }).click();
+  await expect.poll(sectionOrder).toEqual(["about", "hero", "services", "contact"]);
+});
+
 test("imports a project dropped onto the workspace", async ({ page }) => {
   await page.goto("/studio");
 
