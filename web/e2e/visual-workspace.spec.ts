@@ -1135,10 +1135,11 @@ test("rejects .hstudio styles for unknown layers without replacing unsaved work"
 });
 
 for (const invalidLockCase of [
-  { label: "unknown layers", fileName: "sconosciuti", ids: ["element:unknown:title"] },
-  { label: "duplicate IDs", fileName: "duplicati", ids: ["section:hero", "section:hero"] },
+  { label: "lock IDs with unknown layers", fileName: "sconosciuti", ids: ["element:unknown:title"] },
+  { label: "duplicate lock IDs", fileName: "duplicati", ids: ["section:hero", "section:hero"] },
+  { label: "a missing v8 lockedLayerIds field", fileName: "campo-mancante", ids: undefined },
 ]) {
-  test(`rejects .hstudio lock IDs with ${invalidLockCase.label} without replacing unsaved work`, async ({ page }) => {
+  test(`rejects .hstudio ${invalidLockCase.label} without replacing unsaved work`, async ({ page }) => {
     await page.goto("/studio");
 
     const title = page.getByRole("textbox", { name: "Titolo · Apertura · titolo e pulsante" });
@@ -1155,7 +1156,7 @@ for (const invalidLockCase of [
         startMode: "suggested",
         sections: ["hero"],
         hiddenLayerIds: [],
-        lockedLayerIds: invalidLockCase.ids,
+        ...(invalidLockCase.ids ? { lockedLayerIds: invalidLockCase.ids } : {}),
         sectionAlignments: {},
         sectionSpacings: {},
         sectionFieldOrders: { hero: ["title", "body", "button"] },
