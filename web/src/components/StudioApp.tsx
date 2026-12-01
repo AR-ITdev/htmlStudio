@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
 import {
   activities,
   activityHints,
@@ -23,10 +23,15 @@ import {
   createEditableCode,
   createVisualPreviewDocument,
 } from "@/lib/preview-document";
+import {
+  createProjectZip,
+  getProjectExportFiles,
+  importProjectFiles,
+  type ProjectExportFile,
+} from "@/lib/project-files";
 
 type Step = 1 | 2 | 3 | 4 | 5;
 type StartMode = "suggested" | "blank";
-type CodeKey = keyof EditableCode;
 
 const steps: Step[] = [1, 2, 3, 4, 5];
 
@@ -74,13 +79,23 @@ export function StudioApp() {
   const [layout, setLayout] = useState<Layout>("spacious");
   const [device, setDevice] = useState<Device>("desktop");
   const [codeMode, setCodeMode] = useState(false);
-  const [draftCode, setDraftCode] = useState<EditableCode>({ html: "", css: "", js: "" });
+  const [draftCode, setDraftCode] = useState<EditableCode>({
+    html: "",
+    htmlName: "index.html",
+    css: [],
+    js: [],
+  });
   const [codeDirty, setCodeDirty] = useState(false);
   const [pendingStep, setPendingStep] = useState<Step | null>(null);
   const [activityMessage, setActivityMessage] = useState("");
   const [structureMessage, setStructureMessage] = useState("");
-  const [finishMessage, setFinishMessage] = useState("");
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
+  const [importWarnings, setImportWarnings] = useState<string[]>([]);
+  const [importError, setImportError] = useState("");
+  const [fileMessage, setFileMessage] = useState("");
+  const [isImporting, setIsImporting] = useState(false);
+  const [isExportingZip, setIsExportingZip] = useState(false);
+  const importInputRef = useRef<HTMLInputElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
 
   const selectedActivity = activities.find((item) => item.id === activity);
@@ -104,6 +119,20 @@ export function StudioApp() {
     () => createCodePreviewDocument(draftCode),
     [draftCode],
   );
+  const exportFiles = useMemo(
+    () => getProjectExportFiles(
+      codeMode
+        ? draftCode
+        : createEditableCode({
+            activity: selectedActivity?.label ?? "",
+            content,
+            layout,
+            sections,
+            theme,
+          }),
+    ),
+    [codeMode, content, draftCode, layout, sections, selectedActivity?.label, theme],
+  );
   const previewDocument = codeMode ? codePreview : visualPreview;
   const previewWidth =
     device === "desktop" ? "100%" : device === "tablet" ? "min(100%, 420px)" : "min(100%, 230px)";
@@ -126,7 +155,8 @@ export function StudioApp() {
 
   function markUnsaved() {
     setHasUnsavedChanges(true);
-    setFinishMessage("");
+    setFileMessage("");
+    setImportError("");
   }
 
   function updateSectionContent(sectionId: SectionId, key: ContentKey, value: string) {
@@ -165,6 +195,10 @@ export function StudioApp() {
 
   function goToStep(targetStep: Step) {
     if (targetStep > maxStep) return;
+    if (codeMode && targetStep === 5) {
+      setStep(targetStep);
+      return;
+    }
     if (codeMode && targetStep !== 4) {
       leaveCodeMode(targetStep);
       return;
@@ -180,6 +214,10 @@ export function StudioApp() {
 
     const targetStep = Math.min(5, step + 1) as Step;
     setMaxStep((current) => Math.max(current, targetStep) as Step);
+    if (codeMode && targetStep === 5) {
+      setStep(targetStep);
+      return;
+    }
     if (codeMode && targetStep !== 4) {
       leaveCodeMode(targetStep);
       return;
@@ -246,10 +284,117 @@ export function StudioApp() {
     leaveCodeMode(step);
   }
 
-  function updateCode(key: CodeKey, value: string) {
-    setDraftCode((current) => ({ ...current, [key]: value }));
+  function updateCodeHtml(value: string) {
+    setDraftCode((current) => ({ ...current, html: value }));
     setCodeDirty(true);
     markUnsaved();
+  }
+
+  function updateCodeAsset(kind: "css" | "js", index: number, value: string) {
+    setDraftCode((current) => ({
+      ...current,
+      [kind]: current[kind].map((asset, assetIndex) =>
+        assetIndex === index ? { ...asset, content: value } : asset,
+      ),
+    }));
+    setCodeDirty(true);
+    markUnsaved();
+  }
+
+  function addCodeAsset(kind: "css" | "js") {
+    const extension = kind === "css" ? "css" : "js";
+    const baseName = kind === "css" ? "styles" : "script";
+    const existing = new Set(draftCode[kind].map((asset) => asset.name.toLocaleLowerCase("en")));
+    let index = 1;
+    let name = `${baseName}.${extension}`;
+    while (existing.has(name.toLocaleLowerCase("en"))) {
+      index += 1;
+      name = `${baseName}-${index}.${extension}`;
+    }
+
+    setDraftCode((current) => ({
+      ...current,
+      [kind]: [...current[kind], { name, content: "" }],
+    }));
+    setCodeDirty(true);
+    markUnsaved();
+  }
+
+  async function handleImportFiles(event: ChangeEvent<HTMLInputElement>) {
+    const input = event.currentTarget;
+    const files = Array.from(input.files ?? []);
+    input.value = "";
+    if (!files.length) return;
+
+    if (hasUnsavedChanges && !window.confirm("Importare un nuovo progetto sostituirà le modifiche non salvate. Vuoi continuare?")) {
+      return;
+    }
+
+    setIsImporting(true);
+    setImportError("");
+    setImportWarnings([]);
+    setFileMessage("");
+    try {
+      const imported = await importProjectFiles(files);
+      setDraftCode(imported.code);
+      setCodeMode(true);
+      setCodeDirty(true);
+      setPendingStep(null);
+      setStep(4);
+      setMaxStep(5);
+      setImportWarnings(imported.warnings);
+      setHasUnsavedChanges(true);
+      setFileMessage(`Progetto "${imported.code.htmlName}" importato. Puoi modificarlo in modalità codice ed esportarlo dal passaggio Anteprima.`);
+    } catch (error) {
+      setImportError(error instanceof Error ? error.message : "Importazione non riuscita.");
+    } finally {
+      setIsImporting(false);
+    }
+  }
+
+  function downloadProjectFile(file: ProjectExportFile) {
+    try {
+      const blob = new Blob([file.content], { type: file.mimeType });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = file.name;
+      document.body.append(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setImportError("");
+      setFileMessage(`Scaricato ${file.name}. Per salvare l'intero progetto, scarica anche gli altri file o l'archivio ZIP.`);
+    } catch (error) {
+      setImportError(error instanceof Error ? error.message : `Download di "${file.name}" non riuscito.`);
+    }
+  }
+
+  async function downloadProjectArchive() {
+    setIsExportingZip(true);
+    setImportError("");
+    setFileMessage("");
+    try {
+      const archive = await createProjectZip(exportFiles);
+      const htmlName = exportFiles[0]?.name ?? "index.html";
+      const archiveName = `${htmlName.replace(/\.html?$/i, "") || "landing-page"}.zip`;
+      const blob = new Blob([new Uint8Array(archive)], { type: "application/zip" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = archiveName;
+      document.body.append(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setHasUnsavedChanges(false);
+      setCodeDirty(false);
+      setFileMessage(`Archivio ${archiveName} scaricato sul tuo computer.`);
+    } catch (error) {
+      setImportError(error instanceof Error ? error.message : "Creazione dell'archivio ZIP non riuscita.");
+    } finally {
+      setIsExportingZip(false);
+    }
   }
 
   const reviewSections = sections.length
@@ -329,11 +474,41 @@ export function StudioApp() {
             </div>
 
             <div className="step-content">
+              {importError && <p className="project-file-error" role="alert">{importError}</p>}
+              {importWarnings.map((warning) => (
+                <p className="project-file-warning" role="status" key={warning}>{warning}</p>
+              ))}
+              {fileMessage && <p className="project-file-message" role="status" aria-live="polite">{fileMessage}</p>}
+
               {step === 1 && (
                 <section className="step-panel" aria-labelledby="activity-title">
                   <div className="panel-intro">
                     <h3 id="activity-title">Di cosa ti occupi?</h3>
                     <p>Scegli l&apos;attività più vicina alla tua. Ti mostriamo una struttura di partenza che potrai cambiare come vuoi.</p>
+                  </div>
+                  <div className="project-import-card">
+                    <div>
+                      <b>Hai già una landing page?</b>
+                      <p>Seleziona un file HTML e gli eventuali CSS o JavaScript associati. I file restano sul tuo computer.</p>
+                    </div>
+                    <input
+                      ref={importInputRef}
+                      className="visually-hidden"
+                      type="file"
+                      accept=".html,.htm,.css,.js,text/html,text/css,application/javascript,text/javascript"
+                      multiple
+                      tabIndex={-1}
+                      aria-label="Seleziona file HTML, CSS e JavaScript del progetto"
+                      onChange={handleImportFiles}
+                    />
+                    <button
+                      className="button button-code"
+                      type="button"
+                      disabled={isImporting}
+                      onClick={() => importInputRef.current?.click()}
+                    >
+                      {isImporting ? "Importazione..." : "Importa progetto"}
+                    </button>
                   </div>
                   <label className="field-label" htmlFor="activity-search">Cerca un&apos;attività o una professione</label>
                   <div className="search-field">
@@ -593,21 +768,41 @@ export function StudioApp() {
                     <div className="code-editor-card">
                       <p>Il codice viene eseguito solo nell&apos;anteprima isolata. Le modifiche non vengono sincronizzate con i campi visuali.</p>
                       <div className="code-editor-grid">
-                        {([
-                          ["html", "HTML"],
-                          ["css", "CSS"],
-                          ["js", "JavaScript"],
-                        ] as const).map(([key, label]) => (
-                          <label className="code-editor-field" htmlFor={`code-${key}`} key={key}>
-                            {label}
+                        <label className="code-editor-field" htmlFor="code-html">
+                          HTML · {draftCode.htmlName}
+                          <textarea
+                            id="code-html"
+                            spellCheck={false}
+                            value={draftCode.html}
+                            onChange={(event) => updateCodeHtml(event.target.value)}
+                          />
+                        </label>
+                        {draftCode.css.map((asset, index) => (
+                          <label className="code-editor-field" htmlFor={`code-css-${index}`} key={`css-${asset.name}`}>
+                            CSS · {asset.name}
                             <textarea
-                              id={`code-${key}`}
+                              id={`code-css-${index}`}
                               spellCheck={false}
-                              value={draftCode[key]}
-                              onChange={(event) => updateCode(key, event.target.value)}
+                              value={asset.content}
+                              onChange={(event) => updateCodeAsset("css", index, event.target.value)}
                             />
                           </label>
                         ))}
+                        {draftCode.js.map((asset, index) => (
+                          <label className="code-editor-field" htmlFor={`code-js-${index}`} key={`js-${asset.name}`}>
+                            JavaScript · {asset.name}
+                            <textarea
+                              id={`code-js-${index}`}
+                              spellCheck={false}
+                              value={asset.content}
+                              onChange={(event) => updateCodeAsset("js", index, event.target.value)}
+                            />
+                          </label>
+                        ))}
+                      </div>
+                      <div className="code-asset-actions">
+                        <button className="button button-code" type="button" onClick={() => addCodeAsset("css")}>Aggiungi CSS</button>
+                        <button className="button button-code" type="button" onClick={() => addCodeAsset("js")}>Aggiungi JavaScript</button>
                       </div>
                       <button className="button button-code" type="button" aria-pressed="true" onClick={toggleCodeMode}>Torna all&apos;editor visuale</button>
                     </div>
@@ -629,25 +824,49 @@ export function StudioApp() {
                 <section className="step-panel" aria-labelledby="review-title">
                   <div className="panel-intro">
                     <h3 id="review-title">Dai un ultimo sguardo</h3>
-                    <p>Controlla la struttura e l&apos;aspetto nelle tre anteprime. Importazione e download saranno aggiunti nella fase dedicata.</p>
+                    <p>Controlla la struttura e l&apos;aspetto nelle tre anteprime, poi scarica i file singolarmente o come archivio ZIP.</p>
                   </div>
                   <div className="review-card">
                     <div className="review-heading">
                       <span className="review-check" aria-hidden="true">✓</span>
-                      <div><b>La tua pagina</b><small>Riepilogo delle scelte</small></div>
+                      <div><b>{codeMode ? draftCode.htmlName : "La tua pagina"}</b><small>{codeMode ? "Progetto in modalità codice" : "Riepilogo delle scelte"}</small></div>
                     </div>
-                    <dl className="review-list">
-                      <div><dt>Attività</dt><dd>{selectedActivity?.label ?? "Da scegliere"}</dd></div>
-                      <div><dt>Struttura</dt><dd>{startMode === "suggested" ? "Struttura suggerita" : "Pagina vuota"}</dd></div>
-                      <div><dt>Sezioni</dt><dd>{reviewSections}</dd></div>
-                      <div><dt>Stile</dt><dd>{reviewStyle}</dd></div>
-                    </dl>
+                    {codeMode ? (
+                      <dl className="review-list">
+                        <div><dt>Modalità</dt><dd>Codice</dd></div>
+                        <div><dt>File da scaricare</dt><dd>{exportFiles.length}</dd></div>
+                      </dl>
+                    ) : (
+                      <dl className="review-list">
+                        <div><dt>Attività</dt><dd>{selectedActivity?.label ?? "Da scegliere"}</dd></div>
+                        <div><dt>Struttura</dt><dd>{startMode === "suggested" ? "Struttura suggerita" : "Pagina vuota"}</dd></div>
+                        <div><dt>Sezioni</dt><dd>{reviewSections}</dd></div>
+                        <div><dt>Stile</dt><dd>{reviewStyle}</dd></div>
+                      </dl>
+                    )}
                   </div>
                   <div className="export-preview-card">
                     <div className="export-file-icon" aria-hidden="true">&lt;/&gt;</div>
-                    <div><b>Salvataggio ed esportazione non disponibili in questa fase</b><p>Le modifiche restano nella scheda aperta. Non chiudere o ricaricare la pagina se vuoi conservarle.</p></div>
+                    <div className="project-export-content">
+                      <b>File del progetto</b>
+                      <p>L&apos;esportazione viene preparata nel browser. Scarica i file separatamente oppure usa il pulsante in basso per creare lo ZIP.</p>
+                      <ul className="project-export-files">
+                        {exportFiles.map((file) => (
+                          <li key={file.name}>
+                            <span>{file.name}</span>
+                            <button
+                              className="button button-quiet"
+                              type="button"
+                              aria-label={`Scarica ${file.name}`}
+                              onClick={() => downloadProjectFile(file)}
+                            >
+                              Scarica
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
                   </div>
-                  <p className="demo-feedback" role="status" aria-live="polite">{finishMessage}</p>
                 </section>
               )}
             </div>
@@ -665,9 +884,10 @@ export function StudioApp() {
                 <button
                   className="button button-accent"
                   type="button"
-                  onClick={() => setFinishMessage("La configurazione è pronta in questa scheda. Importazione e download saranno disponibili in una fase successiva.")}
+                  disabled={isExportingZip}
+                  onClick={downloadProjectArchive}
                 >
-                  Completa <span aria-hidden="true">✓</span>
+                  {isExportingZip ? "Creo lo ZIP..." : "Scarica ZIP"} <span aria-hidden="true">↓</span>
                 </button>
               )}
             </div>
@@ -711,7 +931,7 @@ export function StudioApp() {
             </div>
           </section>
         </div>
-        <p className="prototype-disclaimer">Le modifiche restano nel browser e non vengono inviate a server. Importazione e download non sono ancora disponibili.</p>
+        <p className="prototype-disclaimer">I progetti vengono elaborati nel browser. Non sono caricati su server; salva il lavoro scaricando i file o l&apos;archivio ZIP.</p>
       </main>
     </div>
   );

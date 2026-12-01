@@ -10,7 +10,7 @@ Definizione delle funzionalità dell'editor approvata; editor web disponibile.
 
 ## Stack
 
-API del browser per la selezione e il download dei file; formato ZIP e relativa strategia tecnica da definire prima dell'implementazione.
+API del browser per la selezione e il download dei file; generazione ZIP client-side con `fflate`.
 
 ## Output atteso
 
@@ -18,4 +18,10 @@ Importazione dei file HTML e degli eventuali CSS/JavaScript associati, elaborazi
 
 ## Status
 
-[ ] Non iniziata
+[x] Completata
+
+## Issue
+
+[#5 — Importazione ed esportazione locale dei progetti](https://github.com/AR-ITdev/htmlStudio/issues/5)
+
+Note: generazione ZIP client-side con `fflate`, scelta approvata il 2026-12-01.

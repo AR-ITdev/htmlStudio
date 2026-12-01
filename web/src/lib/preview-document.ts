@@ -2,6 +2,7 @@ import {
   sectionDefinitions,
   type EditableCode,
   type Layout,
+  type ProjectAsset,
   type ProjectContent,
   type SectionId,
   type Theme,
@@ -35,6 +36,32 @@ function escapeHtml(value: string) {
     };
     return entities[character];
   });
+}
+
+export function getTagAttribute(tag: string, name: string) {
+  const attribute = new RegExp(
+    `\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`,
+    "i",
+  ).exec(tag);
+  return attribute?.[1] ?? attribute?.[2] ?? attribute?.[3] ?? "";
+}
+
+export function findAssetForReference(reference: string, assets: ProjectAsset[]) {
+  const value = reference.trim();
+  if (!value || /^(?:[a-z][a-z\d+.-]*:|\/\/|#)/i.test(value)) return undefined;
+
+  const path = value.split(/[?#]/, 1)[0].replace(/\\/g, "/");
+  const encodedName = path.split("/").pop();
+  if (!encodedName) return undefined;
+
+  let name = encodedName;
+  try {
+    name = decodeURIComponent(encodedName);
+  } catch {
+    name = encodedName;
+  }
+
+  return assets.find((asset) => asset.name.toLocaleLowerCase("en") === name.toLocaleLowerCase("en"));
 }
 
 function createPageMarkup({ activity, content, layout, sections, theme }: PreviewInput) {
@@ -106,14 +133,58 @@ export function createEditableCode(input: PreviewInput): EditableCode {
   </body>
 </html>`;
 
-  return { html, css: pageCss(input), js: "" };
+  return {
+    html,
+    htmlName: "index.html",
+    css: [{ name: "styles.css", content: pageCss(input) }],
+    js: [],
+  };
 }
 
 export function createVisualPreviewDocument(input: PreviewInput) {
-  const code = createEditableCode(input);
-  return addPreviewPolicy(code.html, code.css, "");
+  return createCodePreviewDocument(createEditableCode(input));
 }
 
 export function createCodePreviewDocument(code: EditableCode) {
-  return addPreviewPolicy(code.html, code.css, code.js);
+  let document = ensureDocument(code.html);
+  const usedStyles = new Set<string>();
+  const usedScripts = new Set<string>();
+
+  document = document.replace(/<link\b[^>]*>/gi, (tag) => {
+    if (!getTagAttribute(tag, "rel").toLocaleLowerCase("en").split(/\s+/).includes("stylesheet")) {
+      return tag;
+    }
+
+    const asset = findAssetForReference(getTagAttribute(tag, "href"), code.css);
+    if (!asset) return tag;
+    usedStyles.add(asset.name.toLocaleLowerCase("en"));
+    const media = getTagAttribute(tag, "media");
+    return `<style${media ? ` media="${escapeHtml(media)}"` : ""}>${asset.content.replace(/<\/style/gi, "<\\/style")}</style>`;
+  });
+
+  document = document.replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi, (tag) => {
+    const openingTag = /^<script\b[^>]*>/i.exec(tag)?.[0];
+    if (!openingTag) return tag;
+
+    const asset = findAssetForReference(getTagAttribute(openingTag, "src"), code.js);
+    if (!asset) return tag;
+    usedScripts.add(asset.name.toLocaleLowerCase("en"));
+    const safeOpeningTag = openingTag
+      .replace(/\s+src\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/i, "")
+      .replace(/\s+(?:integrity|crossorigin|referrerpolicy)\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "");
+    return `${safeOpeningTag}${asset.content.replace(/<\/script/gi, "<\\/script")}</script>`;
+  });
+
+  const remainingStyles = code.css
+    .filter((asset) => !usedStyles.has(asset.name.toLocaleLowerCase("en")) && asset.content)
+    .map((asset) => `<style>${asset.content.replace(/<\/style/gi, "<\\/style")}</style>`)
+    .join("");
+  const remainingScripts = code.js
+    .filter((asset) => !usedScripts.has(asset.name.toLocaleLowerCase("en")) && asset.content)
+    .map((asset) => `<script>${asset.content.replace(/<\/script/gi, "<\\/script")}</script>`)
+    .join("");
+
+  document = document.replace(/<\/head>/i, `${remainingStyles}</head>`);
+  document = document.replace(/<\/body>/i, `${remainingScripts}</body>`);
+  return addPreviewPolicy(document, "", "");
 }

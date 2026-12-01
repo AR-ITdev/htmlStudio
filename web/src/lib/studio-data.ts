@@ -59,7 +59,13 @@ export type ProjectContent = {
 export type Theme = "navy" | "olive" | "plum";
 export type Layout = "spacious" | "compact";
 export type Device = "desktop" | "tablet" | "phone";
-export type EditableCode = { html: string; css: string; js: string };
+export type ProjectAsset = { name: string; content: string };
+export type EditableCode = {
+  html: string;
+  htmlName: string;
+  css: ProjectAsset[];
+  js: ProjectAsset[];
+};
 
 export const suggestedSections: SectionId[] = ["hero", "about", "services", "contact"];
 

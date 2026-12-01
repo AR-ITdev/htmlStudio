@@ -2,7 +2,7 @@
 
 ## Stato
 
-Approvata dall'utente il 2026-12-01. La strategia tecnica ZIP va definita prima dell'implementazione dell'esportazione.
+Approvata dall'utente il 2026-12-01. La generazione ZIP lato browser usa `fflate`, scelta approvata il 2026-12-01.
 
 ## Riferimenti
 
@@ -55,7 +55,7 @@ La modalità avanzata consente di lavorare direttamente con HTML, CSS e JavaScri
 - L'utente può scaricare HTML e CSS separati e JavaScript quando necessario.
 - L'utente può scaricare un archivio ZIP contenente il progetto generato.
 - I file esportati sono statici e non dipendono dall'applicazione per essere visualizzati.
-- La strategia tecnica per creare lo ZIP è da scegliere prima dell'implementazione.
+- L'archivio ZIP viene generato nel browser con `fflate`, senza inviare i contenuti a servizi esterni.
 
 ## Criteri di accettazione
 
@@ -78,5 +78,3 @@ La modalità avanzata consente di lavorare direttamente con HTML, CSS e JavaScri
 - Distribuzione e hosting specifici della web app.
 
 ## Decisioni da confermare
-
-- Strategia tecnica per la creazione del file ZIP.
