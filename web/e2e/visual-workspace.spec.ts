@@ -12,6 +12,39 @@ test("commits inline text edits to the project source", async ({ page }) => {
   await expect(page.getByLabel("HTML · index.html")).toHaveValue(/Titolo aggiornato inline/);
 });
 
+test("undoes and redoes inline edits with toolbar buttons and keyboard shortcuts", async ({ page }) => {
+  await page.goto("/studio");
+
+  const title = page.getByRole("textbox", { name: "Titolo · Apertura · titolo e pulsante" });
+  const originalTitle = await title.textContent();
+  await title.click();
+  await page.keyboard.insertText("Titolo con cronologia");
+  await page.getByRole("button", { name: "Struttura" }).click();
+  await expect(title).toHaveText("Titolo con cronologia");
+
+  await page.getByRole("button", { name: "Annulla" }).click();
+  await expect(title).toHaveText(originalTitle ?? "");
+  await page.getByRole("button", { name: "Ripristina" }).click();
+  await expect(title).toHaveText("Titolo con cronologia");
+
+  await page.keyboard.press("Control+z");
+  await expect(title).toHaveText(originalTitle ?? "");
+  await page.keyboard.press("Control+y");
+  await expect(title).toHaveText("Titolo con cronologia");
+});
+
+test("undoes and redoes structural changes", async ({ page }) => {
+  await page.goto("/studio");
+  await page.getByRole("button", { name: "Struttura" }).click();
+  await page.getByRole("button", { name: "Pagina vuota" }).click();
+  await expect(page.locator("[data-section-id]")).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Annulla" }).click();
+  await expect(page.locator("[data-section-id='hero']")).toBeVisible();
+  await page.getByRole("button", { name: "Ripristina" }).click();
+  await expect(page.locator("[data-section-id]")).toHaveCount(0);
+});
+
 test("adds a base section to a blank page and exposes contextual actions", async ({ page }) => {
   await page.goto("/studio");
   await page.getByRole("button", { name: "Struttura" }).click();
@@ -51,6 +84,25 @@ test("imports a project dropped onto the workspace", async ({ page }) => {
 
   await expect(page.getByText(/Progetto "drop\.html" importato/)).toBeVisible();
   await expect(page.getByRole("heading", { name: "Modifica sorgente" })).toBeVisible();
+});
+
+test("does not carry visual history across a successful project import", async ({ page }) => {
+  await page.goto("/studio");
+  await page.getByRole("button", { name: "Struttura" }).click();
+  await page.getByRole("button", { name: "Pagina vuota" }).click();
+  await expect(page.getByRole("button", { name: "Annulla" })).toBeEnabled();
+
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.getByRole("main", { name: "Workspace visuale" }).evaluate((workspace) => {
+    const transfer = new DataTransfer();
+    transfer.items.add(new File(["<!doctype html><h1>New project</h1>"], "new-project.html", { type: "text/html" }));
+    workspace.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: transfer }));
+  });
+
+  await expect(page.getByRole("heading", { name: "Modifica sorgente" })).toBeVisible();
+  await page.getByRole("button", { name: "Torna alla pagina visuale" }).click();
+  await page.getByRole("button", { name: "Scarta le modifiche e torna al visuale" }).click();
+  await expect(page.getByRole("button", { name: "Annulla" })).toBeDisabled();
 });
 
 test("downloads the generated project source", async ({ page }) => {

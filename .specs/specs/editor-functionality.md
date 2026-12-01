@@ -86,3 +86,23 @@ La CI verifica i canali installati di Chrome ed Edge e le build Playwright di Fi
 - Distribuzione e hosting specifici della web app.
 
 ## Decisioni da confermare
+
+Nessuna decisione aperta per il perimetro attualmente implementato.
+
+## Evoluzione approvata, non ancora implementata
+
+Le seguenti funzioni sono approvate per fasi successive e non fanno ancora parte del comportamento disponibile:
+
+- controlli contestuali per link, immagini, sfondi e spaziatura;
+- salvataggio e apertura espliciti del progetto editor in formato `.hstudio`;
+- libreria di immagini e risorse locali;
+- sezioni e template riutilizzabili;
+- verifiche SEO e accessibilità non bloccanti prima dell'esportazione.
+
+Il pacchetto `.hstudio` sarà un archivio ZIP locale con manifest JSON e risorse, distinto dallo ZIP statico del sito. Sono approvati PNG, JPEG, WebP e GIF; SVG sarà accettato solo dopo sanitizzazione. I limiti sono 20 MB per risorsa e 100 MB per progetto. Non sono introdotti autosalvataggio nel browser, cloud o backend.
+
+Fino al completamento delle relative issue, i limiti e i criteri di accettazione descritti sopra restano quelli della versione corrente. La roadmap è in [feature-editor-enhancements-roadmap.md](../plans/feature-editor-enhancements-roadmap.md); la decisione sul formato è registrata in [ADR-002](../../ADR.md#adr-002--file-progetto-locale-hstudio).
+
+## Cronologia visuale
+
+La fase 1 della roadmap introduce Annulla/Ripristina per contenuti, attività, struttura, palette e spaziatura, con un massimo di 50 modifiche. Sono disponibili `Ctrl/Cmd+Z`, `Ctrl+Y` e `Ctrl/Cmd+Shift+Z`; una nuova modifica dopo un annullamento elimina il ramo di ripristino. Un'importazione riuscita azzera la cronologia visuale precedente. Le scorciatoie non intercettano input, contenuti `contenteditable` o la modalità codice, che conserva il proprio undo nativo.
