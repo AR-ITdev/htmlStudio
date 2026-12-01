@@ -93,6 +93,7 @@ Nessuna decisione aperta per il perimetro attualmente implementato.
 
 Le seguenti funzioni sono approvate per fasi successive e non fanno ancora parte del comportamento disponibile:
 
+- livelli responsive con modifica singola e multi-selezione; le modifiche bulk riguardano solo proprietà visuali condivisibili e non sostituiscono i contenuti unici;
 - controlli contestuali per link, immagini, sfondi e spaziatura;
 - salvataggio e apertura espliciti del progetto editor in formato `.hstudio`;
 - libreria di immagini e risorse locali;

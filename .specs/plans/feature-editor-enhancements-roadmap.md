@@ -18,7 +18,7 @@ Estendere il workspace visuale con cronologia, modifica delle proprietà, gestio
 
 Issue [#9 — Cronologia Annulla/Ripristina](https://github.com/AR-ITdev/htmlStudio/issues/9).
 
-Tracciare fino a 50 modifiche a contenuti, attività, sezioni, palette e spaziatura; azzerare la cronologia visuale quando un'importazione riesce; aggiungere undo/redo accessibile e scorciatoie che non interferiscano con input, contenteditable e modalità codice. Implementata sul branch `issue-9`, in attesa di PR.
+Tracciare fino a 50 modifiche a contenuti, attività, sezioni, palette e spaziatura; azzerare la cronologia visuale quando un'importazione riesce; aggiungere undo/redo accessibile e scorciatoie che non interferiscano con input, contenteditable e modalità codice. Implementata nel PR [#15](https://github.com/AR-ITdev/htmlStudio/pull/15).
 
 ### 2. Formato progetto locale
 
@@ -26,25 +26,31 @@ Issue [#10 — Formato `.hstudio`](https://github.com/AR-ITdev/htmlStudio/issues
 
 Definire manifest versionato, regole di compatibilità e validazione del pacchetto. Il salvataggio e l'apertura sono operazioni esplicite; l'importazione di un progetto non deve sostituire lo stato corrente in caso di errore.
 
-### 3. Controlli visuali contestuali
+### 3. Livelli responsive e modifica singola e bulk
+
+Issue [#16 — Livelli responsive e modifica singola e bulk](https://github.com/AR-ITdev/htmlStudio/issues/16).
+
+Introdurre un modello gerarchico di elementi e un pannello livelli sincronizzato con la selezione sul canvas. Consentire modifica singola e multi-selezione; le modifiche bulk si applicano solo a proprietà visuali condivisibili e mostrano esplicitamente i valori misti. Il layout resta responsive, non basato su coordinate assolute. Dipende da #9 e #10 e fornisce la selezione per #11.
+
+### 4. Controlli visuali contestuali
 
 Issue [#11 — Controlli visuali per link e sezioni](https://github.com/AR-ITdev/htmlStudio/issues/11).
 
-Modificare dal canvas destinazioni dei link, sfondi e spaziatura; mantenere testo e nome accessibile modificabili direttamente. Le immagini saranno collegate tramite la libreria asset della fase 4.
+Modificare dal canvas destinazioni dei link, sfondi e spaziatura usando la selezione e i livelli della fase 3; mantenere testo e nome accessibile modificabili direttamente. Le immagini saranno collegate tramite la libreria asset della fase 5. Dipende da #10 e #16.
 
-### 4. Libreria di immagini e risorse
+### 5. Libreria di immagini e risorse
 
 Issue [#12 — Immagini e risorse locali](https://github.com/AR-ITdev/htmlStudio/issues/12). Dipende dal formato #10 e si integra con i controlli visuali #11.
 
 Importare, sostituire e riutilizzare risorse locali; conservare file e riferimenti nel `.hstudio` e includerli nell'export statico. Validare formati, collisioni e dimensioni; sanitizzare SVG prima dell'uso.
 
-### 5. Sezioni e template riutilizzabili
+### 6. Sezioni e template riutilizzabili
 
 Issue [#13 — Libreria di sezioni e template](https://github.com/AR-ITdev/htmlStudio/issues/13). I template personalizzati richiedono il formato #10.
 
 Offrire preset di sezioni e pagina, ricerca e anteprima; consentire il riuso dei template personalizzati nel progetto locale. I preset non devono sostituire contenuti con dati dimostrativi inventati.
 
-### 6. Verifiche prima dell'export
+### 7. Verifiche prima dell'export
 
 Issue [#14 — Verifiche SEO e accessibilità](https://github.com/AR-ITdev/htmlStudio/issues/14). La verifica completa di link e immagini richiede le fasi #11 e #12.
 
@@ -54,19 +60,20 @@ Mostrare avvisi azionabili su metadata, gerarchia dei titoli, link, testi altern
 
 1. Completare #9.
 2. Definire e implementare #10.
-3. Implementare #11 e #12 nell'ordine concordato, rispettando le dipendenze.
-4. Proseguire con #13 e completare #14 quando i controlli sugli asset sono disponibili.
+3. Implementare #16 per introdurre il modello a livelli e la selezione multipla.
+4. Implementare #11 e #12 nell'ordine concordato, rispettando le dipendenze.
+5. Proseguire con #13 e completare #14 quando i controlli sugli asset sono disponibili.
 
-Le issue #11 e #13 possono essere rivalutate come lavoro parallelo se le rispettive dipendenze non cambiano.
+Le issue #11 e #13 possono essere rivalutate come lavoro parallelo dopo #10 e #16 se le rispettive dipendenze non cambiano.
 
 ## Decisioni tecniche da chiudere
 
 - Struttura e versionamento del manifest `.hstudio`, gestione delle versioni future e dei file corrotti.
 - Applicazione dei limiti ai byte compressi, ai dati estratti o a entrambi.
 - Politica e test di sanitizzazione SVG, inclusi script, handler e riferimenti esterni.
-- Comportamento undo/redo quando si apre un progetto diverso o si modifica il codice importato.
+- Modello degli elementi e regole responsive; proprietà ammesse nel bulk e rappresentazione dei valori misti.
 - Modalità di creazione, aggiornamento e riuso dei template personalizzati.
 
 ## Stato
 
-Roadmap approvata dall'utente il 2026-12-01; prima fase: issue #9.
+Roadmap approvata dall'utente il 2026-12-01; fase #9 implementata nel PR #15; fase #16 aggiunta per livelli responsive e modifica singola/bulk.
