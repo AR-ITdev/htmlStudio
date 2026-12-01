@@ -101,6 +101,7 @@
 .addSectionGrid button:focus-visible,
 .themeOptions button:focus-visible,
 .layerTreeButton:focus-visible,
+.previewWidthControl input:focus-visible,
 .exportList button:focus-visible,
 .zipButton:focus-visible,
 .contextMenu button:focus-visible,
@@ -196,6 +197,28 @@
 .canvasHint {
   color: #76828a;
   font-size: 10px;
+  text-align: right;
+}
+
+.previewWidthControl {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: #64727b;
+  font-size: 9px;
+  white-space: nowrap;
+}
+
+.previewWidthControl input {
+  width: clamp(80px, 11vw, 140px);
+  accent-color: #bd952c;
+  cursor: pointer;
+}
+
+.previewWidthControl output {
+  min-width: 39px;
+  color: #465761;
+  font-variant-numeric: tabular-nums;
   text-align: right;
 }
 
@@ -1142,6 +1165,18 @@
   .canvasToolbar {
     min-height: 45px;
     padding-inline: 12px;
+  }
+
+  .previewWidthControl {
+    gap: 4px;
+  }
+
+  .previewWidthControl input {
+    width: 72px;
+  }
+
+  .previewWidthLabel {
+    display: none;
   }
 
   .canvasStatus {

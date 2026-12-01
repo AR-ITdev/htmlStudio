@@ -93,6 +93,33 @@ test("selects individual visual layers from the panel and canvas", async ({ page
   await expect(bodyLayer).toHaveAttribute("aria-pressed", "true");
 });
 
+test("adjusts preview width and restores preset widths when switching devices", async ({ page }) => {
+  await page.goto("/studio");
+
+  const widthSlider = page.getByRole("slider", { name: "Larghezza anteprima" });
+  const preview = page.locator("[data-theme][data-device]");
+  await expect(widthSlider).toHaveValue("980");
+  await expect(preview).toHaveCSS("width", "980px");
+
+  await widthSlider.focus();
+  await widthSlider.press("ArrowRight");
+  await expect(widthSlider).toHaveValue("990");
+  await expect(preview).toHaveCSS("width", "990px");
+
+  await page.getByRole("button", { name: "Anteprima tablet" }).click();
+  await expect(widthSlider).toHaveValue("720");
+  await expect(preview).toHaveCSS("width", "720px");
+
+  await widthSlider.focus();
+  await widthSlider.press("ArrowRight");
+  await expect(widthSlider).toHaveValue("730");
+  await page.getByRole("button", { name: "Apri modalità codice" }).click();
+  await expect(page.getByTitle("Anteprima isolata della landing page")).toHaveCSS("width", "730px");
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(widthSlider).toBeInViewport();
+});
+
 test("selects multiple sections, reports mixed alignment, and persists bulk changes", async ({ page }) => {
   await page.goto("/studio");
   await page.getByRole("button", { name: "Livelli" }).click();

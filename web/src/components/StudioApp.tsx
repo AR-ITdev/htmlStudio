@@ -234,6 +234,11 @@ const devices: { id: Device; label: string; icon: IconName }[] = [
   { id: "tablet", label: "Tablet", icon: "tablet" },
   { id: "phone", label: "Telefono", icon: "phone" },
 ];
+const devicePreviewWidths: Record<Device, number> = {
+  desktop: 980,
+  tablet: 720,
+  phone: 390,
+};
 
 const allSections = Object.keys(sectionDefinitions) as SectionId[];
 const sectionDragType = "application/x-landing-builder-section";
@@ -572,6 +577,7 @@ export function StudioApp() {
   const [search, setSearch] = useState("");
   const [activePanel, setActivePanel] = useState<Panel | null>(null);
   const [device, setDevice] = useState<Device>("desktop");
+  const [previewWidthPx, setPreviewWidthPx] = useState(devicePreviewWidths.desktop);
   const [codeMode, setCodeMode] = useState(false);
   const [draftCode, setDraftCode] = useState<EditableCode>({
     html: "",
@@ -680,8 +686,7 @@ export function StudioApp() {
       ),
     [codeMode, content, draftCode, hiddenLayerIds, layerTextStyles, layout, sectionAlignments, sectionFieldOrders, sectionSpacings, sections, selectedActivity?.label, theme],
   );
-  const previewWidth =
-    device === "desktop" ? "min(100%, 980px)" : device === "tablet" ? "min(100%, 720px)" : "min(100%, 390px)";
+  const previewWidth = `min(100%, ${previewWidthPx}px)`;
 
   const markUnsaved = useCallback(() => {
     setHasUnsavedChanges(true);
@@ -1594,7 +1599,10 @@ export function StudioApp() {
                 name={item.icon}
                 label={`Anteprima ${item.label.toLocaleLowerCase("it")}`}
                 pressed={device === item.id}
-                onClick={() => setDevice(item.id)}
+                onClick={() => {
+                  setDevice(item.id);
+                  setPreviewWidthPx(devicePreviewWidths[item.id]);
+                }}
               />
             ))}
           </div>
@@ -1673,6 +1681,19 @@ export function StudioApp() {
             <span className={styles.canvasHint}>
               {codeMode ? "Anteprima isolata · gli script non vengono eseguiti" : "Seleziona un testo per modificarlo direttamente"}
             </span>
+            <label className={styles.previewWidthControl}>
+              <span className={styles.previewWidthLabel}>Larghezza</span>
+              <input
+                type="range"
+                min={320}
+                max={1280}
+                step={10}
+                value={previewWidthPx}
+                aria-label="Larghezza anteprima"
+                onChange={(event) => setPreviewWidthPx(Number(event.currentTarget.value))}
+              />
+              <output>{previewWidthPx} px</output>
+            </label>
           </div>
           <div className={styles.canvasViewport} data-device={device}>
             {codeMode ? (

@@ -32,7 +32,7 @@ Issue [#16 — Livelli responsive e modifica singola e bulk](https://github.com/
 
 Introdurre un modello gerarchico di elementi e un pannello livelli sincronizzato con la selezione sul canvas. Consentire modifica singola e multi-selezione; le modifiche bulk si applicano solo a proprietà visuali condivisibili e mostrano esplicitamente i valori misti. Il layout resta responsive, non basato su coordinate assolute. Dipende da #9 e #10 e fornisce la selezione per #11.
 
-Implementazione in corso: selezione multipla tra sezioni ed elementi, controlli bulk limitati alle proprietà condivise (colore e dimensione del testo per livelli compatibili; allineamento e spaziatura per sole sezioni), valori misti espliciti, visibilità, riordino accessibile, undo/redo ed export. Il formato `.hstudio` conserva lo stato e migra le versioni precedenti.
+Implementazione in corso: selezione multipla tra sezioni ed elementi, controlli bulk limitati alle proprietà condivise (colore e dimensione del testo per livelli compatibili; allineamento e spaziatura per sole sezioni), valori misti espliciti, visibilità, riordino accessibile, larghezza dell'anteprima regolabile, undo/redo ed export. Il formato `.hstudio` conserva lo stato e migra le versioni precedenti.
 
 ### 4. Controlli visuali contestuali
 
