@@ -62,6 +62,31 @@ test("adds a base section to a blank page and exposes contextual actions", async
   await expect(section).toHaveCount(0);
 });
 
+test("selects individual visual layers from the panel and canvas", async ({ page }) => {
+  await page.goto("/studio");
+  await page.getByRole("button", { name: "Livelli" }).click();
+
+  const panel = page.getByRole("complementary", { name: "Livelli" });
+  const pageLayer = panel.getByRole("button", { name: "Pagina", exact: true });
+  await expect(pageLayer).toHaveAttribute("aria-pressed", "true");
+  await expect(panel.getByRole("button", { name: "Nome dell'attività", exact: true })).toBeVisible();
+  await expect(panel.getByRole("button", { name: "Presentazione dell'attività", exact: true })).toBeVisible();
+
+  const titleLayer = panel.getByRole("button", {
+    name: "Titolo della sezione · Apertura · titolo e pulsante",
+  });
+  await titleLayer.click();
+  const title = page.getByRole("textbox", { name: "Titolo · Apertura · titolo e pulsante" });
+  await expect(title).toBeFocused();
+  await expect(titleLayer).toHaveAttribute("aria-pressed", "true");
+
+  const bodyLayer = panel.getByRole("button", { name: "Testo · Apertura · titolo e pulsante" });
+  await page.getByRole("button", { name: "Chiudi pannello" }).click();
+  await page.getByRole("textbox", { name: "Testo · Apertura · titolo e pulsante" }).click();
+  await page.getByRole("button", { name: "Livelli" }).click();
+  await expect(bodyLayer).toHaveAttribute("aria-pressed", "true");
+});
+
 test("reorders page sections by dragging in the canvas", async ({ page }) => {
   await page.goto("/studio");
 

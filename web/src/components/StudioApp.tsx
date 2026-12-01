@@ -35,6 +35,7 @@ import {
   createCodePreviewDocument,
   createEditableCode,
 } from "@/lib/preview-document";
+import { createLayerTree, type LayerNode } from "@/lib/layer-model";
 import {
   createProjectZip,
   getProjectExportFiles,
@@ -44,7 +45,7 @@ import {
 import { createHstudioArchive, readHstudioProject } from "@/lib/hstudio-project";
 import styles from "./StudioApp.module.css";
 
-type Panel = "activity" | "structure" | "appearance" | "code" | "export";
+type Panel = "activity" | "structure" | "appearance" | "layers" | "code" | "export";
 type EditorHistoryState = {
   past: VisualEditorState[];
   present: VisualEditorState;
@@ -60,6 +61,7 @@ type IconName =
   | "activity"
   | "sections"
   | "appearance"
+  | "layers"
   | "undo"
   | "redo"
   | "code"
@@ -147,6 +149,7 @@ const panelTitles: Record<Panel, string> = {
   activity: "Attività",
   structure: "Struttura",
   appearance: "Aspetto",
+  layers: "Livelli",
   code: "Modalità codice",
   export: "Esporta progetto",
 };
@@ -159,6 +162,8 @@ function Icon({ name }: { name: IconName }) {
       return <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5h11M9 12h11M9 19h11" /><circle cx="4" cy="5" r="1" /><circle cx="4" cy="12" r="1" /><circle cx="4" cy="19" r="1" /></svg>;
     case "appearance":
       return <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18h1.4a2 2 0 0 0 1.4-3.4 1.8 1.8 0 0 1 1.3-3.1H18a3 3 0 0 0 3-3c0-4.7-4-8.5-9-8.5Z" /><circle cx="7.5" cy="10" r="1" /><circle cx="11" cy="6.8" r="1" /><circle cx="16" cy="8" r="1" /></svg>;
+    case "layers":
+      return <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 9 5-9 5-9-5 9-5Z" /><path d="m3 12 9 5 9-5M3 16l9 5 9-5" /></svg>;
     case "undo":
       return <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 14-5-5 5-5M4 9h9a7 7 0 0 1 0 14h-2" /></svg>;
     case "redo":
@@ -223,12 +228,54 @@ function IconButton({
   );
 }
 
+function LayerTreeItem({
+  node,
+  depth,
+  selectedLayerId,
+  onSelect,
+}: {
+  node: LayerNode;
+  depth: number;
+  selectedLayerId: string;
+  onSelect: (node: LayerNode) => void;
+}) {
+  return (
+    <li className={styles.layerTreeItem}>
+      <button
+        className={styles.layerTreeButton}
+        type="button"
+        data-depth={depth}
+        aria-pressed={selectedLayerId === node.id}
+        onClick={() => onSelect(node)}
+      >
+        {node.label}
+      </button>
+      {node.children?.length ? (
+        <ol className={styles.layerTreeChildren}>
+          {node.children.map((child) => (
+            <LayerTreeItem
+              key={child.id}
+              node={child}
+              depth={depth + 1}
+              selectedLayerId={selectedLayerId}
+              onSelect={onSelect}
+            />
+          ))}
+        </ol>
+      ) : null}
+    </li>
+  );
+}
+
 function InlineText({
   value,
   placeholder,
   label,
   className,
   multiline = false,
+  layerId,
+  selected = false,
+  onSelect,
   onCommit,
 }: {
   value: string;
@@ -236,6 +283,9 @@ function InlineText({
   label: string;
   className?: string;
   multiline?: boolean;
+  layerId?: string;
+  selected?: boolean;
+  onSelect?: () => void;
   onCommit: (value: string) => void;
 }) {
   function selectPlaceholder(element: HTMLSpanElement) {
@@ -295,7 +345,13 @@ function InlineText({
       role="textbox"
       aria-label={label}
       aria-multiline={multiline}
-      onFocus={(event) => selectPlaceholder(event.currentTarget)}
+      data-layer-id={layerId}
+      data-layer-kind={layerId ? "element" : undefined}
+      data-selected-layer={selected ? "true" : undefined}
+      onFocus={(event) => {
+        selectPlaceholder(event.currentTarget);
+        onSelect?.();
+      }}
       onMouseDown={handleMouseDown}
       onClick={(event) => selectPlaceholder(event.currentTarget)}
       onBlur={commit}
@@ -347,6 +403,7 @@ export function StudioApp() {
   const [isSavingProject, setIsSavingProject] = useState(false);
   const [isFileDrag, setIsFileDrag] = useState(false);
   const [draggedSection, setDraggedSection] = useState<SectionId | null>(null);
+  const [selectedLayerId, setSelectedLayerId] = useState("page");
   const [contextMenu, setContextMenu] = useState<{
     x: number;
     y: number;
@@ -357,6 +414,7 @@ export function StudioApp() {
   const contextMenuRef = useRef<HTMLDivElement>(null);
 
   const selectedActivity = activities.find((item) => item.id === activity);
+  const layerTree = useMemo(() => createLayerTree(sections), [sections]);
   const filteredActivities = useMemo(() => {
     const query = search.trim().toLocaleLowerCase("it");
     return activities.filter((item) => item.label.toLocaleLowerCase("it").includes(query));
@@ -497,6 +555,16 @@ export function StudioApp() {
 
   function togglePanel(panel: Panel) {
     setActivePanel((current) => (current === panel ? null : panel));
+  }
+
+  function selectLayer(node: LayerNode) {
+    setSelectedLayerId(node.id);
+    if (codeMode) return;
+
+    const target = Array.from(document.querySelectorAll<HTMLElement>("[data-layer-id]"))
+      .find((element) => element.dataset.layerId === node.id);
+    target?.scrollIntoView({ block: "center" });
+    if (target?.isContentEditable) target.focus();
   }
 
   function changeStartMode(mode: StartMode) {
@@ -858,11 +926,22 @@ export function StudioApp() {
             placeholder="Il nome della tua attività"
             label="Nome dell'attività"
             className={styles.previewBrand}
+            layerId="element:brand"
+            selected={selectedLayerId === "element:brand"}
+            onSelect={() => setSelectedLayerId("element:brand")}
             onCommit={updateBrand}
           />
           <nav aria-label="Menu della pagina"><span>La tua pagina</span><span>Contatti</span></nav>
         </header>
-        <main className={styles.previewContent}>
+        <main
+          className={styles.previewContent}
+          data-layer-id="page"
+          data-layer-kind="page"
+          data-selected-layer={selectedLayerId === "page" ? "true" : undefined}
+          onClick={(event) => {
+            if (event.target === event.currentTarget) setSelectedLayerId("page");
+          }}
+        >
           {sections.length === 0 && (
             <section className={styles.previewEmpty}>
               <h2>La tua pagina è pronta a prendere forma</h2>
@@ -881,7 +960,16 @@ export function StudioApp() {
               <section
                 className={`${styles.previewSection}${isHero ? ` ${styles.previewHero}` : ""}${draggedSection === sectionId ? ` ${styles.isDragging}` : ""}`}
                 data-section-id={sectionId}
+                data-layer-id={`section:${sectionId}`}
+                data-layer-kind="section"
+                data-selected-layer={selectedLayerId === `section:${sectionId}` ? "true" : undefined}
                 key={sectionId}
+                onClick={(event) => {
+                  const target = event.target instanceof Element ? event.target : null;
+                  if (!target?.closest('[data-layer-kind="element"]')) {
+                    setSelectedLayerId(`section:${sectionId}`);
+                  }
+                }}
                 onDragOver={(event) => {
                   const types = Array.from(event.dataTransfer.types);
                   if (types.includes(sectionDragType) || types.includes("text/plain")) {
@@ -910,6 +998,9 @@ export function StudioApp() {
                     placeholder={titlePlaceholder}
                     label={`Titolo · ${definition.label}`}
                     className={styles.previewTitle}
+                    layerId={`element:${sectionId}:title`}
+                    selected={selectedLayerId === `element:${sectionId}:title`}
+                    onSelect={() => setSelectedLayerId(`element:${sectionId}:title`)}
                     onCommit={(value) => updateSectionContent(sectionId, "title", value)}
                   />
                 </h2>
@@ -921,6 +1012,9 @@ export function StudioApp() {
                       label={`Testo · ${definition.label}`}
                       className={styles.previewBody}
                       multiline
+                      layerId={`element:${sectionId}:body`}
+                      selected={selectedLayerId === `element:${sectionId}:body`}
+                      onSelect={() => setSelectedLayerId(`element:${sectionId}:body`)}
                       onCommit={(value) => updateSectionContent(sectionId, "body", value)}
                     />
                   </p>
@@ -931,6 +1025,9 @@ export function StudioApp() {
                     placeholder={hints?.button ?? fieldHints[sectionId]?.button ?? fieldHints.default?.button ?? "Il tuo pulsante"}
                     label={`Pulsante · ${definition.label}`}
                     className={styles.previewButton}
+                    layerId={`element:${sectionId}:button`}
+                    selected={selectedLayerId === `element:${sectionId}:button`}
+                    onSelect={() => setSelectedLayerId(`element:${sectionId}:button`)}
                     onCommit={(value) => updateSectionContent(sectionId, "button", value)}
                   />
                 )}
@@ -945,6 +1042,9 @@ export function StudioApp() {
             placeholder="Il nome della tua attività"
             label="Nome dell'attività nel piè di pagina"
             className={styles.previewBrand}
+            layerId="element:brand"
+            selected={selectedLayerId === "element:brand"}
+            onSelect={() => setSelectedLayerId("element:brand")}
             onCommit={updateBrand}
           />
           <span>Creato con Landing Builder</span>
@@ -1056,11 +1156,13 @@ export function StudioApp() {
             ["activity", "activity"],
             ["structure", "sections"],
             ["appearance", "appearance"],
+            ["layers", "layers"],
           ] as const).map(([panel, icon]) => (
             <IconButton
               key={panel}
               name={icon}
               label={panelTitles[panel]}
+              disabled={panel === "layers" && codeMode}
               pressed={activePanel === panel}
               onClick={() => togglePanel(panel)}
             />
@@ -1144,6 +1246,21 @@ export function StudioApp() {
                   ))}
                   {filteredActivities.length === 0 && <p>Nessuna corrispondenza. Prova un termine più generale.</p>}
                 </div>
+              </section>
+            )}
+
+            {activePanel === "layers" && (
+              <section aria-labelledby="layers-panel-title">
+                <h3 id="layers-panel-title">Livelli della pagina</h3>
+                <p className={styles.panelHint}>Seleziona un livello per raggiungerlo nel canvas. I testi restano modificabili direttamente.</p>
+                <ol className={styles.layerTree} aria-label="Gerarchia dei livelli">
+                  <LayerTreeItem
+                    node={layerTree}
+                    depth={0}
+                    selectedLayerId={selectedLayerId}
+                    onSelect={selectLayer}
+                  />
+                </ol>
               </section>
             )}
 

@@ -100,6 +100,7 @@
 .modeButtons button:focus-visible,
 .addSectionGrid button:focus-visible,
 .themeOptions button:focus-visible,
+.layerTreeButton:focus-visible,
 .exportList button:focus-visible,
 .zipButton:focus-visible,
 .contextMenu button:focus-visible,
@@ -296,6 +297,16 @@
   outline-offset: -1px;
 }
 
+.previewSection[data-selected-layer="true"] {
+  outline: 2px solid #ca9f32;
+  outline-offset: 2px;
+}
+
+.previewContent[data-selected-layer="true"] {
+  outline: 2px solid #ca9f32;
+  outline-offset: -2px;
+}
+
 .previewSection.isDragging {
   opacity: .45;
 }
@@ -384,6 +395,11 @@
 
 .inlineText:focus {
   outline: 2px dashed #ca9f32;
+  outline-offset: 3px;
+}
+
+.inlineText[data-selected-layer="true"] {
+  outline: 2px solid #ca9f32;
   outline-offset: 3px;
 }
 
@@ -673,6 +689,50 @@
 .panelSectionList .iconButton {
   width: 30px;
   height: 30px;
+}
+
+.layerTree,
+.layerTreeChildren {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.layerTree {
+  margin-top: 12px;
+}
+
+.layerTreeChildren {
+  margin: 4px 0 0 10px;
+  padding-left: 9px;
+  border-left: 1px solid #3b3e45;
+}
+
+.layerTreeButton {
+  display: block;
+  width: 100%;
+  min-height: 32px;
+  padding: 6px 8px;
+  border: 1px solid #30333a;
+  border-radius: 4px;
+  color: #d1d2cf;
+  background: #1d1f25;
+  font-size: 9px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.layerTreeButton:hover,
+.layerTreeButton[aria-pressed="true"] {
+  border-color: #ac9148;
+  color: #f2df9e;
+  background: #28261f;
+}
+
+.layerTreeButton[data-depth="0"] {
+  font-weight: 750;
 }
 
 .addSectionGrid {
