@@ -885,6 +885,15 @@ export function StudioApp() {
     [codeMode, content, draftCode, hiddenLayerIds, imageAssets, layerTextStyles, layout, sectionAlignments, sectionBackgrounds, sectionButtonLinks, sectionFieldOrders, sectionImages, sectionSpacings, sections, selectedActivity?.label, theme],
   );
   const previewWidth = `min(100%, ${previewWidthPx}px)`;
+  const missingContentCount =
+    (content.brand.trim() ? 0 : 1) +
+    sections.reduce(
+      (count, sectionId) =>
+        count + sectionDefinitions[sectionId].fields.filter(
+          (field) => !content.sections[sectionId]?.[field]?.trim(),
+        ).length,
+      0,
+    );
 
   const markUnsaved = useCallback(() => {
     setHasUnsavedChanges(true);
@@ -2912,6 +2921,13 @@ export function StudioApp() {
                   {isImporting ? "Apro il progetto…" : "Apri progetto .hstudio"}
                 </button>
                 <h4>File del sito statico</h4>
+                {!codeMode && (missingContentCount > 0 || sections.length === 0) && (
+                  <p className={styles.panelHint} role="status">
+                    {sections.length === 0
+                      ? "La pagina non contiene sezioni: il sito esportato mostrerà un messaggio provvisorio."
+                      : `${missingContentCount} ${missingContentCount === 1 ? "contenuto non è stato compilato" : "contenuti non sono stati compilati"}: il sito esportato mostrerà testi provvisori.`}
+                  </p>
+                )}
                 <ul className={styles.exportList}>
                   {exportFiles.map((file) => (
                     <li key={file.name}>

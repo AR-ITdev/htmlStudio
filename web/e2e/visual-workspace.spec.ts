@@ -1786,3 +1786,68 @@ test("rejects a .hstudio archive with more than 10,000 entries", async ({ page }
 
   await expect(page.getByText("L'archivio contiene troppi file.", { exact: true })).toBeVisible();
 });
+
+test("warns about unfinished content and exports a mobile-ready document", async ({ page, context }) => {
+  await page.goto("/studio");
+  await page.getByRole("button", { name: "Esporta progetto" }).click();
+  await expect(page.getByText(/contenuti non sono stati compilati/)).toBeVisible();
+
+  const htmlDownload = page.waitForEvent("download");
+  await page.getByRole("listitem").filter({ hasText: "index.html" }).getByRole("button", { name: "Scarica" }).click();
+  const html = await readFile(await (await htmlDownload).path(), "utf8");
+  const cssDownload = page.waitForEvent("download");
+  await page.getByRole("listitem").filter({ hasText: "styles.css" }).getByRole("button", { name: "Scarica" }).click();
+  const css = await readFile(await (await cssDownload).path(), "utf8");
+
+  expect(html).toContain('<meta name="viewport" content="width=device-width, initial-scale=1">');
+  await context.route("**/export-check/**", async (route) => {
+    if (route.request().url().endsWith("/index.html")) {
+      await route.fulfill({ contentType: "text/html", body: html });
+    } else if (route.request().url().endsWith("/styles.css")) {
+      await route.fulfill({ contentType: "text/css", body: css });
+    } else {
+      await route.abort();
+    }
+  });
+  const exportedPage = await context.newPage();
+  await exportedPage.setViewportSize({ width: 390, height: 844 });
+  await exportedPage.goto("/export-check/index.html");
+  await expect(exportedPage.locator(".preview-hero")).toHaveCSS("padding", "20px");
+  expect(await exportedPage.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await exportedPage.close();
+});
+
+test("updates export warnings when content is completed or the page is empty", async ({ page }) => {
+  await page.goto("/studio");
+  await page.getByRole("button", { name: "Esporta progetto" }).click();
+  await expect(page.getByRole("heading", { name: "File del progetto" })).toBeVisible();
+  await page.getByRole("button", { name: "Chiudi pannello" }).click();
+  const fields = page.locator('[contenteditable="true"]');
+  for (let index = 0; index < await fields.count(); index += 1) {
+    await fields.nth(index).fill(`Contenuto ${index + 1}`);
+    await fields.nth(index).blur();
+  }
+
+  await page.getByRole("button", { name: "Esporta progetto" }).click();
+  await expect(page.getByText(/il sito esportato mostrerà testi provvisori/)).toHaveCount(0);
+  await page.getByRole("button", { name: "Struttura" }).click();
+  await page.getByRole("button", { name: "Pagina vuota" }).click();
+  await page.getByRole("button", { name: "Esporta progetto" }).click();
+  await expect(page.getByText(/La pagina non contiene sezioni/)).toBeVisible();
+});
+
+test("does not add a viewport to an imported HTML document", async ({ page }) => {
+  await page.goto("/studio");
+  await page.locator('input[type="file"]').setInputFiles({
+    name: "imported.html",
+    mimeType: "text/html",
+    buffer: Buffer.from("<!doctype html><html><head><title>Import</title></head><body>Import</body></html>"),
+  });
+  await expect(page.getByRole("heading", { name: "Modifica sorgente" })).toBeVisible();
+  await page.getByRole("button", { name: "Esporta progetto" }).click();
+  await expect(page.getByText(/il sito esportato mostrerà testi provvisori/)).toHaveCount(0);
+  const htmlDownload = page.waitForEvent("download");
+  await page.getByRole("listitem").filter({ hasText: "imported.html" }).getByRole("button", { name: "Scarica" }).click();
+  const html = await readFile(await (await htmlDownload).path(), "utf8");
+  expect(html).not.toMatch(/<meta[^>]+name=["']viewport["']/i);
+});
