@@ -24,6 +24,7 @@ import {
   type ContentKey,
   type Device,
   type EditableCode,
+  type SectionAlignmentOverrides,
   type StartMode,
   type Layout,
   type ProjectContent,
@@ -421,6 +422,17 @@ function getSectionValues(content: ProjectContent, sectionId: SectionId) {
   return content.sections[sectionId] ?? {};
 }
 
+function getSectionAlignment(
+  sectionAlignments: SectionAlignmentOverrides,
+  sectionId: SectionId,
+  device: Device,
+) {
+  const overrides = sectionAlignments[sectionId];
+  if (overrides?.[device]) return overrides[device];
+  if (device === "phone" && overrides?.tablet) return overrides.tablet;
+  return overrides?.desktop;
+}
+
 function getHstudioFileName(htmlName: string) {
   const baseName = htmlName
     .replace(/\.html?$/i, "")
@@ -482,10 +494,13 @@ export function StudioApp() {
     selectedLayerIds.includes(`section:${sectionId}`),
   );
   const selectedAlignments = new Set(
-    selectedSectionIds.map((sectionId) => sectionAlignments[sectionId] ?? "left"),
+    selectedSectionIds.map((sectionId) => getSectionAlignment(sectionAlignments, sectionId, device) ?? "left"),
   );
   const selectedSectionAlignment =
     selectedAlignments.size === 1 ? [...selectedAlignments][0] : null;
+  const hasInheritedSectionAlignment =
+    device !== "desktop" &&
+    selectedSectionIds.some((sectionId) => !sectionAlignments[sectionId]?.[device]);
   const layerTree = useMemo(() => createLayerTree(sections), [sections]);
   const filteredActivities = useMemo(() => {
     const query = search.trim().toLocaleLowerCase("it");
@@ -669,9 +684,37 @@ export function StudioApp() {
   }
 
   function updateSelectedSectionAlignment(alignment: SectionTextAlignment) {
-    if (selectedSectionIds.every((sectionId) => sectionAlignments[sectionId] === alignment)) return;
+    if (
+      selectedSectionIds.every(
+        (sectionId) => (getSectionAlignment(sectionAlignments, sectionId, device) ?? "left") === alignment,
+      )
+    ) {
+      return;
+    }
     const nextAlignments = { ...sectionAlignments };
-    for (const sectionId of selectedSectionIds) nextAlignments[sectionId] = alignment;
+    for (const sectionId of selectedSectionIds) {
+      nextAlignments[sectionId] = {
+        ...sectionAlignments[sectionId],
+        [device]: alignment,
+      };
+    }
+    commitVisualChange({
+      ...visualHistory.present,
+      sectionAlignments: nextAlignments,
+    });
+  }
+
+  function resetSelectedSectionAlignment() {
+    if (!selectedSectionIds.some((sectionId) => sectionAlignments[sectionId]?.[device])) return;
+    const nextAlignments = { ...sectionAlignments };
+    for (const sectionId of selectedSectionIds) {
+      const current = nextAlignments[sectionId];
+      if (!current?.[device]) continue;
+      const overrides = { ...current };
+      delete overrides[device];
+      if (Object.keys(overrides).length) nextAlignments[sectionId] = overrides;
+      else delete nextAlignments[sectionId];
+    }
     commitVisualChange({
       ...visualHistory.present,
       sectionAlignments: nextAlignments,
@@ -1102,7 +1145,7 @@ export function StudioApp() {
             const titlePlaceholder = isHero ? "Il titolo della tua landing page" : "Titolo della sezione";
             const bodyPlaceholder = "Aggiungi qui le informazioni che vuoi condividere.";
             const hints = activity ? activityHints[activity]?.[sectionId] : undefined;
-            const alignment = sectionAlignments[sectionId];
+            const alignment = getSectionAlignment(sectionAlignments, sectionId, device);
 
             return (
               <section
@@ -1529,7 +1572,9 @@ export function StudioApp() {
                 </div>
                 {selectedSectionIds.length > 0 && (
                   <>
-                    <h4>Allineamento delle sezioni selezionate</h4>
+                    <h4>
+                      Allineamento delle sezioni selezionate · {devices.find((item) => item.id === device)?.label}
+                    </h4>
                     <div className={`${styles.modeButtons} ${styles.alignmentOptions}`} role="group" aria-label="Allineamento delle sezioni">
                       {sectionAlignmentOptions.map((item) => (
                         <button
@@ -1546,6 +1591,23 @@ export function StudioApp() {
                       <p className={styles.panelHint} role="status">
                         Valori misti nelle sezioni selezionate. Scegli un allineamento per uniformarle.
                       </p>
+                    )}
+                    {selectedAlignments.size <= 1 && hasInheritedSectionAlignment && (
+                      <p className={styles.panelHint} role="status">
+                        {selectedSectionIds.length === 1
+                          ? "Valore ereditato da un formato più ampio. Modifica per creare un override."
+                          : "Alcune sezioni ereditano l'allineamento. Modifica per creare override specifici."}
+                      </p>
+                    )}
+                    {device !== "desktop" && (
+                      <button
+                        className={styles.inheritAlignmentButton}
+                        type="button"
+                        disabled={!selectedSectionIds.some((sectionId) => sectionAlignments[sectionId]?.[device])}
+                        onClick={resetSelectedSectionAlignment}
+                      >
+                        Ripristina valore ereditato
+                      </button>
                     )}
                   </>
                 )}

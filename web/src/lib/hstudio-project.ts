@@ -4,11 +4,13 @@ import {
   sectionDefinitions,
   type ActivityId,
   type ContentKey,
+  type Device,
   type EditableCode,
   type EditorMode,
   type ProjectAsset,
   type ProjectContent,
   type SectionContent,
+  type SectionAlignmentOverrides,
   type SectionId,
   type SectionTextAlignment,
   type Theme,
@@ -22,8 +24,8 @@ import {
 import { getHideableLayerIds } from "@/lib/layer-model";
 
 const formatName = "hstudio";
-const formatVersion = 3;
-const supportedFormatVersions = new Set([1, 2, formatVersion]);
+const formatVersion = 4;
+const supportedFormatVersions = new Set([1, 2, 3, formatVersion]);
 const manifestPath = "manifest.json";
 const maxAssetBytes = 20 * 1024 * 1024;
 const maxProjectBytes = 100 * 1024 * 1024;
@@ -33,7 +35,8 @@ const contentKeys: ContentKey[] = ["title", "body", "button"];
 const activityIds = new Set(activities.map((activity) => activity.id));
 const sectionIds = new Set(Object.keys(sectionDefinitions));
 const themeIds = new Set<Theme>(["navy", "olive", "plum"]);
-const sectionAlignments = new Set<SectionTextAlignment>(["left", "center", "right"]);
+const sectionAlignmentValues = new Set<SectionTextAlignment>(["left", "center", "right"]);
+const deviceIds = new Set<Device>(["desktop", "tablet", "phone"]);
 const visualModes = new Set(["suggested", "blank"]);
 const codeModes = new Set<EditorMode>(["visual", "code"]);
 
@@ -99,18 +102,43 @@ function validateVisualState(value: unknown, version: number): VisualEditorState
     throw new Error("Il progetto contiene livelli nascosti non validi.");
   }
 
-  const parsedSectionAlignments = version < 3 ? {} : value.sectionAlignments;
+  const parsedSectionAlignments: SectionAlignmentOverrides = {};
   const activeSections = new Set(sections as SectionId[]);
-  if (
-    !isRecord(parsedSectionAlignments) ||
-    Object.entries(parsedSectionAlignments).some(
-      ([sectionId, alignment]) =>
-        !activeSections.has(sectionId as SectionId) ||
-        typeof alignment !== "string" ||
-        !sectionAlignments.has(alignment as SectionTextAlignment),
-    )
-  ) {
+  if (version >= 3 && !isRecord(value.sectionAlignments)) {
     throw new Error("Il progetto contiene allineamenti di sezione non validi.");
+  } else if (version >= 3 && isRecord(value.sectionAlignments)) {
+    for (const [sectionId, alignmentValue] of Object.entries(value.sectionAlignments)) {
+      if (!activeSections.has(sectionId as SectionId)) {
+        throw new Error("Il progetto contiene allineamenti di sezione non validi.");
+      }
+
+      if (version === 3) {
+        if (
+          typeof alignmentValue !== "string" ||
+          !sectionAlignmentValues.has(alignmentValue as SectionTextAlignment)
+        ) {
+          throw new Error("Il progetto contiene allineamenti di sezione non validi.");
+        }
+        parsedSectionAlignments[sectionId as SectionId] = { desktop: alignmentValue as SectionTextAlignment };
+        continue;
+      }
+
+      if (!isRecord(alignmentValue)) {
+        throw new Error("Il progetto contiene allineamenti di sezione non validi.");
+      }
+      for (const [device, alignment] of Object.entries(alignmentValue)) {
+        if (
+          !deviceIds.has(device as Device) ||
+          typeof alignment !== "string" ||
+          !sectionAlignmentValues.has(alignment as SectionTextAlignment)
+        ) {
+          throw new Error("Il progetto contiene allineamenti di sezione non validi.");
+        }
+        const overrides = parsedSectionAlignments[sectionId as SectionId] ?? {};
+        overrides[device as Device] = alignment as SectionTextAlignment;
+        parsedSectionAlignments[sectionId as SectionId] = overrides;
+      }
+    }
   }
 
   const sectionContent: ProjectContent["sections"] = {};
@@ -134,7 +162,7 @@ function validateVisualState(value: unknown, version: number): VisualEditorState
     startMode: startMode as VisualEditorState["startMode"],
     sections: sections as SectionId[],
     hiddenLayerIds: hiddenLayerIds as string[],
-    sectionAlignments: parsedSectionAlignments as Partial<Record<SectionId, SectionTextAlignment>>,
+    sectionAlignments: parsedSectionAlignments,
     content: { brand: content.brand, sections: sectionContent },
     theme: theme as Theme,
     layout,

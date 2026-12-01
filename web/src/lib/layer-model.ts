@@ -1,7 +1,7 @@
 import {
   fieldLabels,
   sectionDefinitions,
-  type SectionTextAlignment,
+  type SectionAlignmentOverrides,
   type SectionId,
 } from "@/lib/studio-data";
 
@@ -52,10 +52,10 @@ export function pruneHiddenLayerIds(hiddenLayerIds: string[], sections: SectionI
 }
 
 export function pruneSectionAlignments(
-  sectionAlignments: Partial<Record<SectionId, SectionTextAlignment>>,
+  sectionAlignments: SectionAlignmentOverrides,
   sections: SectionId[],
 ) {
-  const retained: Partial<Record<SectionId, SectionTextAlignment>> = {};
+  const retained: SectionAlignmentOverrides = {};
   for (const sectionId of sections) {
     const alignment = sectionAlignments[sectionId];
     if (alignment) retained[sectionId] = alignment;
