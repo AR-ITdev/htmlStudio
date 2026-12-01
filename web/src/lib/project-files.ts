@@ -81,10 +81,11 @@ function injectBeforeClosingTag(html: string, tag: "head" | "body", markup: stri
 }
 
 function safeFileName(fileName: string) {
-  return fileName
+  const safeName = fileName
     .replace(/[\\/:*?"<>|\u0000-\u001f]/g, "_")
-    .replace(/^\.+/, "")
-    .trim() || "project";
+    .trim()
+    .replace(/[. ]+$/, "");
+  return safeName || "project";
 }
 
 function escapeAttribute(value: string) {
@@ -146,6 +147,15 @@ export async function importProjectFiles(files: File[]): Promise<{
     const key = file.name.toLocaleLowerCase("en");
     if (names.has(key)) throw new Error(`Il nome file "${file.name}" è selezionato più di una volta.`);
     names.add(key);
+  }
+
+  const exportNames = new Set<string>();
+  for (const file of files) {
+    const key = safeFileName(file.name).toLocaleLowerCase("en");
+    if (exportNames.has(key)) {
+      throw new Error(`Il nome file "${file.name}" diventa duplicato durante l'esportazione. Rinomina i file prima di importarli.`);
+    }
+    exportNames.add(key);
   }
 
   const contents = await Promise.all(

@@ -36,6 +36,7 @@ La modalità avanzata consente di lavorare direttamente con HTML, CSS e JavaScri
 
 - L'utente può selezionare un file HTML locale e uno o più file CSS e JavaScript associati.
 - L'importazione avviene nel browser; il contenuto non viene caricato sul server dell'app.
+- I nomi che collidono dopo la normalizzazione necessaria all'esportazione vengono rifiutati con un errore esplicito.
 - Cartelle, archivi ZIP in ingresso, immagini, font e altre risorse locali non sono supportati nella prima versione dell'editor.
 - I riferimenti a risorse non importate sono conservati nel codice importato e segnalati; non vengono caricati nell'anteprima.
 - Il salvataggio del lavoro è esplicito: l'utente scarica i file e li seleziona nuovamente per riprendere il progetto. Non è previsto il salvataggio automatico nel browser.
