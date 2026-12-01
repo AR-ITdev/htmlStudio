@@ -1134,54 +1134,59 @@ test("rejects .hstudio styles for unknown layers without replacing unsaved work"
   await expect(page.getByText("Modifiche non salvate")).toBeVisible();
 });
 
-test("rejects .hstudio lock IDs for unknown layers without replacing unsaved work", async ({ page }) => {
-  await page.goto("/studio");
+for (const invalidLockCase of [
+  { label: "unknown layers", fileName: "sconosciuti", ids: ["element:unknown:title"] },
+  { label: "duplicate IDs", fileName: "duplicati", ids: ["section:hero", "section:hero"] },
+]) {
+  test(`rejects .hstudio lock IDs with ${invalidLockCase.label} without replacing unsaved work`, async ({ page }) => {
+    await page.goto("/studio");
 
-  const title = page.getByRole("textbox", { name: "Titolo · Apertura · titolo e pulsante" });
-  await title.click();
-  await page.keyboard.insertText("Modifica da preservare");
-  await page.getByRole("button", { name: "Esporta progetto" }).click();
-  await expect(page.getByText("Modifiche non salvate")).toBeVisible();
-  const invalidManifest = {
-    format: "hstudio",
-    version: 8,
-    mode: "visual",
-    visual: {
-      activity: "",
-      startMode: "suggested",
-      sections: ["hero"],
-      hiddenLayerIds: [],
-      lockedLayerIds: ["element:unknown:title"],
-      sectionAlignments: {},
-      sectionSpacings: {},
-      sectionFieldOrders: { hero: ["title", "body", "button"] },
-      layerTextStyles: {},
-      content: { brand: "", sections: {} },
-      theme: "navy",
-      layout: "spacious",
-    },
-    code: {
-      html: { name: "index.html", path: "files/html/main.html" },
-      css: [],
-      js: [],
-    },
-  };
-  const archive = zipSync({
-    "manifest.json": strToU8(JSON.stringify(invalidManifest)),
-    "files/html/main.html": strToU8("<!doctype html><html><body></body></html>"),
-  });
-  page.once("dialog", (dialog) => dialog.accept());
-  await page.getByLabel("Seleziona un progetto .hstudio").setInputFiles({
-    name: "blocchi-non-validi.hstudio",
-    mimeType: "application/zip",
-    buffer: Buffer.from(archive),
-  });
+    const title = page.getByRole("textbox", { name: "Titolo · Apertura · titolo e pulsante" });
+    await title.click();
+    await page.keyboard.insertText("Modifica da preservare");
+    await page.getByRole("button", { name: "Esporta progetto" }).click();
+    await expect(page.getByText("Modifiche non salvate")).toBeVisible();
+    const invalidManifest = {
+      format: "hstudio",
+      version: 8,
+      mode: "visual",
+      visual: {
+        activity: "",
+        startMode: "suggested",
+        sections: ["hero"],
+        hiddenLayerIds: [],
+        lockedLayerIds: invalidLockCase.ids,
+        sectionAlignments: {},
+        sectionSpacings: {},
+        sectionFieldOrders: { hero: ["title", "body", "button"] },
+        layerTextStyles: {},
+        content: { brand: "", sections: {} },
+        theme: "navy",
+        layout: "spacious",
+      },
+      code: {
+        html: { name: "index.html", path: "files/html/main.html" },
+        css: [],
+        js: [],
+      },
+    };
+    const archive = zipSync({
+      "manifest.json": strToU8(JSON.stringify(invalidManifest)),
+      "files/html/main.html": strToU8("<!doctype html><html><body></body></html>"),
+    });
+    page.once("dialog", (dialog) => dialog.accept());
+    await page.getByLabel("Seleziona un progetto .hstudio").setInputFiles({
+      name: `blocchi-${invalidLockCase.fileName}.hstudio`,
+      mimeType: "application/zip",
+      buffer: Buffer.from(archive),
+    });
 
-  await expect(page.getByText("Il progetto contiene livelli bloccati non validi.", { exact: true }))
-    .toBeVisible();
-  await expect(title).toHaveText("Modifica da preservare");
-  await expect(page.getByText("Modifiche non salvate")).toBeVisible();
-});
+    await expect(page.getByText("Il progetto contiene livelli bloccati non validi.", { exact: true }))
+      .toBeVisible();
+    await expect(title).toHaveText("Modifica da preservare");
+    await expect(page.getByText("Modifiche non salvate")).toBeVisible();
+  });
+}
 
 test("rejects a .hstudio entry exceeding the compressed per-file limit", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== "chrome", "La fixture compressa da 20 MiB viene eseguita solo in Chrome.");
