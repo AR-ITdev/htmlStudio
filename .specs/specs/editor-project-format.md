@@ -27,7 +27,7 @@ Il manifest conserva la modalità dell'editor, lo stato visuale e i riferimenti 
 - **v6:** ordine personalizzato dei contenuti testuali all'interno delle sezioni.
 - **v7:** override di colore e dimensione relativa del testo per sezioni e singoli elementi.
 
-Le versioni precedenti inizializzano i campi introdotti successivamente con i rispettivi valori predefiniti. Gli ordini v6 devono contenere tutti e soli i campi previsti per la sezione, senza duplicati. Gli stili v7 sono salvati in `layerTextStyles`, indicizzati dagli ID stabili di sezione o elemento; sono ammessi i colori `ink`, `muted`, `accent` e `light` e le dimensioni relative `small`, `normal` e `large`. Le proprietà assenti ereditano lo stile del contenitore o quello predefinito.
+Le versioni precedenti inizializzano i campi introdotti successivamente con i rispettivi valori predefiniti. Gli ordini v6 devono contenere tutti e soli i campi previsti per la sezione, senza duplicati. Gli stili v7 sono salvati in `layerTextStyles`, indicizzati dagli ID stabili di sezione o elemento; sono ammessi i colori `ink`, `muted`, `accent` e `light` e le dimensioni relative `small`, `normal` e `large`. Le proprietà assenti ereditano lo stile del contenitore o quello predefinito; una dimensione esplicita dell'elemento sostituisce quella ereditata, senza moltiplicarsi con essa.
 
 Il loader rifiuta stili associati a livelli non presenti nella pagina e proprietà o valori non supportati.
 

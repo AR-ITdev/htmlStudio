@@ -240,6 +240,58 @@ test("shows only compatible controls for mixed layers and persists their text st
     .toHaveValue(/\[data-layer-id="element:services:body"\]\{--element-text-color:var\(--preview-accent\);--element-font-scale:1\.2;\}/);
 });
 
+test("an element text size overrides its section size, including in overlapping bulk selection", async ({ page }) => {
+  await page.goto("/studio");
+  await page.getByRole("button", { name: "Livelli" }).click();
+
+  const layers = page.getByRole("complementary", { name: "Livelli" });
+  const heroSectionLayer = layers.getByRole("button", {
+    name: "Apertura · titolo e pulsante",
+    exact: true,
+  });
+  const heroTitleLayer = layers.getByRole("button", {
+    name: "Titolo della sezione · Apertura · titolo e pulsante",
+    exact: true,
+  });
+
+  await heroSectionLayer.click();
+  await page.getByRole("button", { name: "Aspetto" }).click();
+  const sizeGroup = page.getByRole("group", { name: "Dimensione del testo" });
+  await sizeGroup.getByRole("button", { name: "Grande" }).click();
+
+  const heroTitle = page.locator('[data-layer-id="element:hero:title"]');
+  const titleToHeadingScale = () => heroTitle.evaluate((element) => {
+    const heading = element.closest("h2");
+    if (!heading) throw new Error("Il titolo dell'apertura non è contenuto in un heading.");
+    return Number.parseFloat(getComputedStyle(element).fontSize) /
+      Number.parseFloat(getComputedStyle(heading).fontSize);
+  });
+  await expect.poll(titleToHeadingScale).toBeCloseTo(1.2, 2);
+
+  await page.getByRole("button", { name: "Livelli" }).click();
+  await heroTitleLayer.click();
+  await page.getByRole("button", { name: "Aspetto" }).click();
+  await page.getByRole("group", { name: "Dimensione del testo" })
+    .getByRole("button", { name: "Piccola" })
+    .click();
+  await expect.poll(titleToHeadingScale).toBeCloseTo(0.85, 2);
+
+  await page.getByRole("button", { name: "Livelli" }).click();
+  await heroSectionLayer.click({ modifiers: ["ControlOrMeta"] });
+  await page.getByRole("button", { name: "Aspetto" }).click();
+  await expect(page.getByText(
+    "Valori misti per la dimensione del testo. Scegli una dimensione per uniformarli.",
+  )).toBeVisible();
+  await page.getByRole("group", { name: "Dimensione del testo" })
+    .getByRole("button", { name: "Grande" })
+    .click();
+  await expect.poll(titleToHeadingScale).toBeCloseTo(1.2, 2);
+
+  await page.getByRole("button", { name: "Apri modalità codice" }).click();
+  await expect(page.getByLabel("CSS · styles.css"))
+    .toHaveValue(/var\(--element-font-scale,var\(--section-font-scale,1\)\)/);
+});
+
 test("overrides section alignment per device, inherits, resets, and exports responsive CSS", async ({ page }) => {
   await page.goto("/studio");
   await page.getByRole("button", { name: "Livelli" }).click();
