@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { readFile } from "node:fs/promises";
+import { strToU8, zipSync } from "fflate";
 
 test("commits inline text edits to the project source", async ({ page }) => {
   await page.goto("/studio");
@@ -74,17 +75,131 @@ test("selects individual visual layers from the panel and canvas", async ({ page
 
   const titleLayer = panel.getByRole("button", {
     name: "Titolo della sezione · Apertura · titolo e pulsante",
+    exact: true,
   });
   await titleLayer.click();
   const title = page.getByRole("textbox", { name: "Titolo · Apertura · titolo e pulsante" });
   await expect(title).toBeFocused();
   await expect(titleLayer).toHaveAttribute("aria-pressed", "true");
 
-  const bodyLayer = panel.getByRole("button", { name: "Testo · Apertura · titolo e pulsante" });
+  const bodyLayer = panel.getByRole("button", {
+    name: "Testo · Apertura · titolo e pulsante",
+    exact: true,
+  });
   await page.getByRole("button", { name: "Chiudi pannello" }).click();
   await page.getByRole("textbox", { name: "Testo · Apertura · titolo e pulsante" }).click();
   await page.getByRole("button", { name: "Livelli" }).click();
   await expect(bodyLayer).toHaveAttribute("aria-pressed", "true");
+});
+
+test("hides and restores a layer across preview, generated HTML, and .hstudio", async ({ page }) => {
+  await page.goto("/studio");
+
+  const titleLabel = "Titolo della sezione · Apertura · titolo e pulsante";
+  const title = page.getByRole("textbox", { name: "Titolo · Apertura · titolo e pulsante" });
+  await title.click();
+  await page.keyboard.insertText("Titolo temporaneamente nascosto");
+  await page.getByRole("button", { name: "Livelli" }).click();
+
+  const panel = page.getByRole("complementary", { name: "Livelli" });
+  await panel.getByRole("button", { name: `Nascondi ${titleLabel}` }).click();
+  await expect(title).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Esporta progetto" }).click();
+  const projectPromise = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Salva progetto modificabile (.hstudio)" }).click();
+  const project = await projectPromise;
+  const projectPath = await project.path();
+  if (!projectPath) throw new Error("Il file progetto scaricato non è disponibile per il test.");
+
+  await page.getByLabel("Seleziona un progetto .hstudio").setInputFiles({
+    name: project.suggestedFilename(),
+    mimeType: "application/zip",
+    buffer: await readFile(projectPath),
+  });
+  await expect(page.getByRole("status").filter({ hasText: `Progetto "${project.suggestedFilename()}" aperto.` })).toBeVisible();
+  await page.getByRole("button", { name: "Livelli" }).click();
+  const restoredPanel = page.getByRole("complementary", { name: "Livelli" });
+  await expect(restoredPanel.getByRole("button", { name: `Mostra ${titleLabel}` })).toBeVisible();
+
+  await page.getByRole("button", { name: "Apri modalità codice" }).click();
+  const generatedHtml = await page.getByLabel("HTML · index.html").inputValue();
+  expect(generatedHtml).not.toContain("Titolo temporaneamente nascosto");
+
+  await page.getByRole("button", { name: "Torna alla pagina visuale" }).click();
+  await page.getByRole("button", { name: "Livelli" }).click();
+  const visiblePanel = page.getByRole("complementary", { name: "Livelli" });
+  await visiblePanel.getByRole("button", { name: `Mostra ${titleLabel}` }).click();
+  await expect(page.getByRole("textbox", { name: "Titolo · Apertura · titolo e pulsante" }))
+    .toHaveText("Titolo temporaneamente nascosto");
+
+  await page.getByRole("button", { name: "Annulla" }).click();
+  await expect(page.getByRole("textbox", { name: "Titolo · Apertura · titolo e pulsante" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Ripristina" }).click();
+  await expect(page.getByRole("textbox", { name: "Titolo · Apertura · titolo e pulsante" }))
+    .toHaveText("Titolo temporaneamente nascosto");
+});
+
+test("hides sections and disables visibility controls for their descendants", async ({ page }) => {
+  await page.goto("/studio");
+  await page.getByRole("button", { name: "Livelli" }).click();
+
+  const panel = page.getByRole("complementary", { name: "Livelli" });
+  const sectionLabel = "Apertura · titolo e pulsante";
+  await panel.getByRole("button", { name: `Nascondi ${sectionLabel}` }).click();
+  await expect(page.locator('[data-section-id="hero"]')).toHaveCount(0);
+
+  const inheritedControl = panel.getByRole("button", {
+    name: "Visibilità ereditata · Titolo della sezione · Apertura · titolo e pulsante",
+  });
+  await expect(inheritedControl).toBeDisabled();
+
+  await page.getByRole("button", { name: "Apri modalità codice" }).click();
+  await expect(page.getByLabel("HTML · index.html")).not.toHaveValue(/preview-hero/);
+  await page.getByRole("button", { name: "Torna alla pagina visuale" }).click();
+  await page.getByRole("button", { name: "Livelli" }).click();
+  await page.getByRole("complementary", { name: "Livelli" })
+    .getByRole("button", { name: `Mostra ${sectionLabel}` })
+    .click();
+  await expect(page.locator('[data-section-id="hero"]')).toBeVisible();
+});
+
+test("opens version 1 .hstudio projects with all layers visible", async ({ page }) => {
+  await page.goto("/studio");
+  const legacyManifest = {
+    format: "hstudio",
+    version: 1,
+    mode: "visual",
+    visual: {
+      activity: "",
+      startMode: "suggested",
+      sections: ["hero"],
+      content: { brand: "", sections: {} },
+      theme: "navy",
+      layout: "spacious",
+    },
+    code: {
+      html: { name: "index.html", path: "files/html/main.html" },
+      css: [],
+      js: [],
+    },
+  };
+  const archive = zipSync({
+    "manifest.json": strToU8(JSON.stringify(legacyManifest)),
+    "files/html/main.html": strToU8("<!doctype html><html><body></body></html>"),
+  });
+  await page.getByLabel("Seleziona un progetto .hstudio").setInputFiles({
+    name: "legacy.hstudio",
+    mimeType: "application/zip",
+    buffer: Buffer.from(archive),
+  });
+
+  await expect(page.getByRole("status").filter({ hasText: 'Progetto "legacy.hstudio" aperto.' })).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Titolo · Apertura · titolo e pulsante" })).toBeVisible();
+  await page.getByRole("button", { name: "Livelli" }).click();
+  await expect(page.getByRole("complementary", { name: "Livelli" })
+    .getByRole("button", { name: "Nascondi Titolo della sezione · Apertura · titolo e pulsante" }))
+    .toBeVisible();
 });
 
 test("reorders page sections by dragging in the canvas", async ({ page }) => {

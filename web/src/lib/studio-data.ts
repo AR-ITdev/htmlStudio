@@ -64,6 +64,7 @@ export type VisualEditorState = {
   activity: ActivityId | "";
   startMode: StartMode;
   sections: SectionId[];
+  hiddenLayerIds: string[];
   content: ProjectContent;
   theme: Theme;
   layout: Layout;

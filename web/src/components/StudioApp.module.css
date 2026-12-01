@@ -710,6 +710,18 @@
   border-left: 1px solid #3b3e45;
 }
 
+.layerTreeRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 32px;
+  align-items: center;
+  gap: 4px;
+}
+
+.layerVisibilityButton {
+  width: 32px;
+  height: 32px;
+}
+
 .layerTreeButton {
   display: block;
   width: 100%;

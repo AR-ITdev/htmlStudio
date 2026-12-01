@@ -11,6 +11,7 @@ import {
 type PreviewInput = {
   activity: string;
   content: ProjectContent;
+  hiddenLayerIds: string[];
   layout: Layout;
   sections: SectionId[];
   theme: Theme;
@@ -64,10 +65,13 @@ export function findAssetForReference(reference: string, assets: ProjectAsset[])
   return assets.find((asset) => asset.name.toLocaleLowerCase("en") === name.toLocaleLowerCase("en"));
 }
 
-function createPageMarkup({ activity, content, layout, sections, theme }: PreviewInput) {
+function createPageMarkup({ activity, content, hiddenLayerIds, layout, sections, theme }: PreviewInput) {
   const colors = themeColors[theme];
   const brand = content.brand.trim() || "Il nome della tua attività";
+  const hidden = new Set(hiddenLayerIds);
+  const brandMarkup = hidden.has("element:brand") ? "" : `<strong>${escapeHtml(brand)}</strong>`;
   const sectionMarkup = sections
+    .filter((sectionId) => !hidden.has(`section:${sectionId}`))
     .map((sectionId) => {
       const definition = sectionDefinitions[sectionId];
       const values = content.sections[sectionId] ?? {};
@@ -79,15 +83,29 @@ function createPageMarkup({ activity, content, layout, sections, theme }: Previe
       const kicker = isHero ? activity || "La tua attività" : definition.label;
       const titleClass = values.title?.trim() ? "" : "preview-placeholder";
       const bodyClass = values.body?.trim() ? "" : "preview-placeholder";
+      const titleMarkup = hidden.has(`element:${sectionId}:title`)
+        ? ""
+        : `<h2 class="${titleClass}">${escapeHtml(title)}</h2>`;
+      const bodyMarkup =
+        definition.fields.includes("body") && !hidden.has(`element:${sectionId}:body`)
+          ? `<p class="${bodyClass}">${escapeHtml(body)}</p>`
+          : "";
+      const buttonMarkup =
+        definition.fields.some((field) => field === "button") && !hidden.has(`element:${sectionId}:button`)
+          ? `<button type="button">${escapeHtml(button)}</button>`
+          : "";
 
-      return `<section class="${className}"><span class="preview-section-kicker">${escapeHtml(kicker)}</span><h2 class="${titleClass}">${escapeHtml(title)}</h2>${definition.fields.some((field) => field === "body") ? `<p class="${bodyClass}">${escapeHtml(body)}</p>` : ""}${definition.fields.some((field) => field === "button") ? `<button type="button">${escapeHtml(button)}</button>` : ""}</section>`;
+      return `<section class="${className}"><span class="preview-section-kicker">${escapeHtml(kicker)}</span>${titleMarkup}${bodyMarkup}${buttonMarkup}</section>`;
     })
     .join("");
+  const emptyMarkup = sections.length
+    ? ""
+    : '<section class="preview-section preview-empty"><h2>La tua pagina è pronta a prendere forma</h2><p>Aggiungi una sezione per iniziare a costruire l’anteprima.</p></section>';
 
   return {
     brand,
     colors,
-    markup: `<header class="preview-site-header"><strong>${escapeHtml(brand)}</strong><nav aria-label="Menu della pagina"><span>La tua pagina</span><span>Contatti</span></nav></header><main class="preview-content">${sectionMarkup || '<section class="preview-section preview-empty"><h2>La tua pagina è pronta a prendere forma</h2><p>Aggiungi una sezione per iniziare a costruire l’anteprima.</p></section>'}</main><footer class="preview-site-footer"><strong>${escapeHtml(brand)}</strong><span>Creato con Landing Builder</span></footer>`,
+    markup: `<header class="preview-site-header">${brandMarkup}<nav aria-label="Menu della pagina"><span>La tua pagina</span><span>Contatti</span></nav></header><main class="preview-content">${sectionMarkup}${emptyMarkup}</main><footer class="preview-site-footer">${brandMarkup}<span>Creato con Landing Builder</span></footer>`,
     spacing: layout === "compact" ? "12px" : "20px",
   };
 }

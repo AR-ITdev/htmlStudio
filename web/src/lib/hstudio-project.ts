@@ -18,9 +18,11 @@ import {
   getProjectExportFiles,
   type ProjectExportFile,
 } from "@/lib/project-files";
+import { getHideableLayerIds } from "@/lib/layer-model";
 
 const formatName = "hstudio";
-const formatVersion = 1;
+const formatVersion = 2;
+const supportedFormatVersions = new Set([1, formatVersion]);
 const manifestPath = "manifest.json";
 const maxAssetBytes = 20 * 1024 * 1024;
 const maxProjectBytes = 100 * 1024 * 1024;
@@ -65,7 +67,7 @@ function isSafeAssetName(value: unknown): value is string {
   );
 }
 
-function validateVisualState(value: unknown): VisualEditorState {
+function validateVisualState(value: unknown, version: number): VisualEditorState {
   if (!isRecord(value)) throw new Error("Il progetto non contiene uno stato visuale valido.");
   const { activity, startMode, sections, content, theme, layout } = value;
   if (
@@ -83,6 +85,16 @@ function validateVisualState(value: unknown): VisualEditorState {
     !isRecord(content.sections)
   ) {
     throw new Error("Il progetto contiene dati visuali non validi.");
+  }
+
+  const hiddenLayerIds = version === 1 ? [] : value.hiddenLayerIds;
+  const hideableLayerIds = new Set(getHideableLayerIds(sections as SectionId[]));
+  if (
+    !Array.isArray(hiddenLayerIds) ||
+    hiddenLayerIds.some((id) => typeof id !== "string" || !hideableLayerIds.has(id)) ||
+    new Set(hiddenLayerIds).size !== hiddenLayerIds.length
+  ) {
+    throw new Error("Il progetto contiene livelli nascosti non validi.");
   }
 
   const sectionContent: ProjectContent["sections"] = {};
@@ -105,6 +117,7 @@ function validateVisualState(value: unknown): VisualEditorState {
     activity: activity as ActivityId | "",
     startMode: startMode as VisualEditorState["startMode"],
     sections: sections as SectionId[],
+    hiddenLayerIds: hiddenLayerIds as string[],
     content: { brand: content.brand, sections: sectionContent },
     theme: theme as Theme,
     layout,
@@ -143,7 +156,8 @@ function parseManifest(value: unknown, files: Record<string, Uint8Array>): Hstud
   if (
     !isRecord(value) ||
     value.format !== formatName ||
-    value.version !== formatVersion ||
+    typeof value.version !== "number" ||
+    !supportedFormatVersions.has(value.version) ||
     typeof value.mode !== "string" ||
     !codeModes.has(value.mode as EditorMode) ||
     !isRecord(value.code) ||
@@ -153,7 +167,7 @@ function parseManifest(value: unknown, files: Record<string, Uint8Array>): Hstud
     throw new Error("Formato progetto non supportato o manifest non valido.");
   }
 
-  const visual = validateVisualState(value.visual);
+  const visual = validateVisualState(value.visual, value.version);
   const html = getAssetContent(files, value.code.html, "HTML", "files/html/main.html");
   const css = value.code.css.map((asset, index) =>
     getAssetContent(files, asset, `CSS ${index + 1}`, `files/css/${index}.css`),

@@ -35,7 +35,11 @@ import {
   createCodePreviewDocument,
   createEditableCode,
 } from "@/lib/preview-document";
-import { createLayerTree, type LayerNode } from "@/lib/layer-model";
+import {
+  createLayerTree,
+  pruneHiddenLayerIds,
+  type LayerNode,
+} from "@/lib/layer-model";
 import {
   createProjectZip,
   getProjectExportFiles,
@@ -75,13 +79,16 @@ type IconName =
   | "up"
   | "down"
   | "remove"
-  | "grip";
+  | "grip"
+  | "eye"
+  | "eyeOff";
 
 const maxHistoryEntries = 50;
 const initialVisualEditorState: VisualEditorState = {
   activity: "",
   startMode: "suggested",
   sections: [...suggestedSections],
+  hiddenLayerIds: [],
   content: { brand: "", sections: {} },
   theme: "navy",
   layout: "spacious",
@@ -192,6 +199,10 @@ function Icon({ name }: { name: IconName }) {
       return <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6m4-6v6M6 7l1 14h10l1-14M9 7V4h6v3" /></svg>;
     case "grip":
       return <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="5" r="1" /><circle cx="16" cy="5" r="1" /><circle cx="8" cy="12" r="1" /><circle cx="16" cy="12" r="1" /><circle cx="8" cy="19" r="1" /><circle cx="16" cy="19" r="1" /></svg>;
+    case "eye":
+      return <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z" /><circle cx="12" cy="12" r="2.5" /></svg>;
+    case "eyeOff":
+      return <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18M10.6 6.2A10.7 10.7 0 0 1 12 6c6.5 0 10 6 10 6a16 16 0 0 1-3.1 3.8M6.2 6.2C3.5 8 2 12 2 12s3.5 6 10 6c1 0 1.9-.2 2.7-.5M9.9 9.9a3 3 0 0 0 4.2 4.2" /></svg>;
   }
 }
 
@@ -232,24 +243,47 @@ function LayerTreeItem({
   node,
   depth,
   selectedLayerId,
+  hiddenLayerIds,
+  inheritedHidden = false,
   onSelect,
+  onToggleVisibility,
 }: {
   node: LayerNode;
   depth: number;
   selectedLayerId: string;
+  hiddenLayerIds: string[];
+  inheritedHidden?: boolean;
   onSelect: (node: LayerNode) => void;
+  onToggleVisibility: (node: LayerNode) => void;
 }) {
+  const isHidden = inheritedHidden || hiddenLayerIds.includes(node.id);
   return (
     <li className={styles.layerTreeItem}>
-      <button
-        className={styles.layerTreeButton}
-        type="button"
-        data-depth={depth}
-        aria-pressed={selectedLayerId === node.id}
-        onClick={() => onSelect(node)}
-      >
-        {node.label}
-      </button>
+      <div className={styles.layerTreeRow}>
+        <button
+          className={styles.layerTreeButton}
+          type="button"
+          data-depth={depth}
+          aria-pressed={selectedLayerId === node.id}
+          onClick={() => onSelect(node)}
+        >
+          {node.label}
+        </button>
+        {node.kind !== "page" && (
+          <IconButton
+            name={isHidden ? "eyeOff" : "eye"}
+            label={
+              inheritedHidden
+                ? `Visibilità ereditata · ${node.label}`
+                : `${isHidden ? "Mostra" : "Nascondi"} ${node.label}`
+            }
+            pressed={isHidden}
+            disabled={inheritedHidden}
+            className={styles.layerVisibilityButton}
+            onClick={() => onToggleVisibility(node)}
+          />
+        )}
+      </div>
       {node.children?.length ? (
         <ol className={styles.layerTreeChildren}>
           {node.children.map((child) => (
@@ -258,7 +292,10 @@ function LayerTreeItem({
               node={child}
               depth={depth + 1}
               selectedLayerId={selectedLayerId}
+              hiddenLayerIds={hiddenLayerIds}
+              inheritedHidden={isHidden}
               onSelect={onSelect}
+              onToggleVisibility={onToggleVisibility}
             />
           ))}
         </ol>
@@ -378,7 +415,7 @@ function getHstudioFileName(htmlName: string) {
 
 export function StudioApp() {
   const [visualHistory, dispatchVisualHistory] = useReducer(editorHistoryReducer, initialEditorHistoryState);
-  const { activity, startMode, sections, content, theme, layout } = visualHistory.present;
+  const { activity, startMode, sections, hiddenLayerIds, content, theme, layout } = visualHistory.present;
   const canUndo = visualHistory.past.length > 0;
   const canRedo = visualHistory.future.length > 0;
   const [search, setSearch] = useState("");
@@ -428,12 +465,13 @@ export function StudioApp() {
           : createEditableCode({
               activity: selectedActivity?.label ?? "",
               content,
+              hiddenLayerIds,
               layout,
               sections,
               theme,
             }),
       ),
-    [codeMode, content, draftCode, layout, sections, selectedActivity?.label, theme],
+    [codeMode, content, draftCode, hiddenLayerIds, layout, sections, selectedActivity?.label, theme],
   );
   const previewWidth =
     device === "desktop" ? "min(100%, 980px)" : device === "tablet" ? "min(100%, 720px)" : "min(100%, 390px)";
@@ -547,6 +585,7 @@ export function StudioApp() {
     return createEditableCode({
       activity: selectedActivity?.label ?? "",
       content,
+      hiddenLayerIds,
       layout,
       sections,
       theme,
@@ -567,6 +606,20 @@ export function StudioApp() {
     if (target?.isContentEditable) target.focus();
   }
 
+  function toggleLayerVisibility(node: LayerNode) {
+    if (node.kind === "page") return;
+    const nextHiddenLayerIds = hiddenLayerIds.includes(node.id)
+      ? hiddenLayerIds.filter((id) => id !== node.id)
+      : [...hiddenLayerIds, node.id];
+    commitVisualChange({
+      ...visualHistory.present,
+      hiddenLayerIds: nextHiddenLayerIds,
+    });
+    setStructureMessage(
+      `${node.label} ${nextHiddenLayerIds.includes(node.id) ? "nascosto" : "mostrato"}.`,
+    );
+  }
+
   function changeStartMode(mode: StartMode) {
     const nextSections = mode === "suggested" ? [...suggestedSections] : [];
     if (mode === startMode && nextSections.length === sections.length && nextSections.every((item, index) => item === sections[index])) {
@@ -576,6 +629,7 @@ export function StudioApp() {
       ...visualHistory.present,
       startMode: mode,
       sections: nextSections,
+      hiddenLayerIds: pruneHiddenLayerIds(hiddenLayerIds, nextSections),
     });
     setStructureMessage(
       mode === "suggested"
@@ -626,6 +680,10 @@ export function StudioApp() {
     commitVisualChange({
       ...visualHistory.present,
       sections: sections.filter((item) => item !== sectionId),
+      hiddenLayerIds: pruneHiddenLayerIds(
+        hiddenLayerIds,
+        sections.filter((item) => item !== sectionId),
+      ),
     });
     setStructureMessage(`${sectionDefinitions[sectionId].label} rimossa dalla struttura.`);
     setContextMenu(null);
@@ -911,6 +969,10 @@ export function StudioApp() {
   }
 
   function renderVisualPreview() {
+    const hiddenLayers = new Set(hiddenLayerIds);
+    const visibleSections = sections.filter(
+      (sectionId) => !hiddenLayers.has(`section:${sectionId}`),
+    );
     return (
       <div
         className={styles.previewPage}
@@ -921,16 +983,18 @@ export function StudioApp() {
         onContextMenu={openContextMenu}
       >
         <header className={styles.previewHeader}>
-          <InlineText
-            value={content.brand}
-            placeholder="Il nome della tua attività"
-            label="Nome dell'attività"
-            className={styles.previewBrand}
-            layerId="element:brand"
-            selected={selectedLayerId === "element:brand"}
-            onSelect={() => setSelectedLayerId("element:brand")}
-            onCommit={updateBrand}
-          />
+          {!hiddenLayers.has("element:brand") && (
+            <InlineText
+              value={content.brand}
+              placeholder="Il nome della tua attività"
+              label="Nome dell'attività"
+              className={styles.previewBrand}
+              layerId="element:brand"
+              selected={selectedLayerId === "element:brand"}
+              onSelect={() => setSelectedLayerId("element:brand")}
+              onCommit={updateBrand}
+            />
+          )}
           <nav aria-label="Menu della pagina"><span>La tua pagina</span><span>Contatti</span></nav>
         </header>
         <main
@@ -948,7 +1012,7 @@ export function StudioApp() {
               <p>Aggiungi una sezione dalla toolbar o con il tasto destro.</p>
             </section>
           )}
-          {sections.map((sectionId, index) => {
+          {visibleSections.map((sectionId, index) => {
             const definition = sectionDefinitions[sectionId];
             const values = getSectionValues(content, sectionId);
             const isHero = sectionId === "hero";
@@ -992,19 +1056,21 @@ export function StudioApp() {
                 <span className={styles.sectionKicker}>
                   {isHero ? selectedActivity?.label ?? "La tua attività" : definition.label}
                 </span>
-                <h2>
-                  <InlineText
-                    value={values.title ?? ""}
-                    placeholder={titlePlaceholder}
-                    label={`Titolo · ${definition.label}`}
-                    className={styles.previewTitle}
-                    layerId={`element:${sectionId}:title`}
-                    selected={selectedLayerId === `element:${sectionId}:title`}
-                    onSelect={() => setSelectedLayerId(`element:${sectionId}:title`)}
-                    onCommit={(value) => updateSectionContent(sectionId, "title", value)}
-                  />
-                </h2>
-                {definition.fields.includes("body") && (
+                {!hiddenLayers.has(`element:${sectionId}:title`) && (
+                  <h2>
+                    <InlineText
+                      value={values.title ?? ""}
+                      placeholder={titlePlaceholder}
+                      label={`Titolo · ${definition.label}`}
+                      className={styles.previewTitle}
+                      layerId={`element:${sectionId}:title`}
+                      selected={selectedLayerId === `element:${sectionId}:title`}
+                      onSelect={() => setSelectedLayerId(`element:${sectionId}:title`)}
+                      onCommit={(value) => updateSectionContent(sectionId, "title", value)}
+                    />
+                  </h2>
+                )}
+                {definition.fields.includes("body") && !hiddenLayers.has(`element:${sectionId}:body`) && (
                   <p>
                     <InlineText
                       value={values.body ?? ""}
@@ -1019,7 +1085,7 @@ export function StudioApp() {
                     />
                   </p>
                 )}
-                {definition.fields.some((field) => field === "button") && (
+                {definition.fields.some((field) => field === "button") && !hiddenLayers.has(`element:${sectionId}:button`) && (
                   <InlineText
                     value={values.button ?? ""}
                     placeholder={hints?.button ?? fieldHints[sectionId]?.button ?? fieldHints.default?.button ?? "Il tuo pulsante"}
@@ -1037,16 +1103,18 @@ export function StudioApp() {
           })}
         </main>
         <footer className={styles.previewFooter}>
-          <InlineText
-            value={content.brand}
-            placeholder="Il nome della tua attività"
-            label="Nome dell'attività nel piè di pagina"
-            className={styles.previewBrand}
-            layerId="element:brand"
-            selected={selectedLayerId === "element:brand"}
-            onSelect={() => setSelectedLayerId("element:brand")}
-            onCommit={updateBrand}
-          />
+          {!hiddenLayers.has("element:brand") && (
+            <InlineText
+              value={content.brand}
+              placeholder="Il nome della tua attività"
+              label="Nome dell'attività nel piè di pagina"
+              className={styles.previewBrand}
+              layerId="element:brand"
+              selected={selectedLayerId === "element:brand"}
+              onSelect={() => setSelectedLayerId("element:brand")}
+              onCommit={updateBrand}
+            />
+          )}
           <span>Creato con Landing Builder</span>
         </footer>
       </div>
@@ -1252,13 +1320,15 @@ export function StudioApp() {
             {activePanel === "layers" && (
               <section aria-labelledby="layers-panel-title">
                 <h3 id="layers-panel-title">Livelli della pagina</h3>
-                <p className={styles.panelHint}>Seleziona un livello per raggiungerlo nel canvas. I testi restano modificabili direttamente.</p>
+                <p className={styles.panelHint}>Seleziona un livello per raggiungerlo nel canvas. Usa l&apos;icona dell&apos;occhio per nascondere o mostrare contenuti.</p>
                 <ol className={styles.layerTree} aria-label="Gerarchia dei livelli">
                   <LayerTreeItem
                     node={layerTree}
                     depth={0}
                     selectedLayerId={selectedLayerId}
+                    hiddenLayerIds={hiddenLayerIds}
                     onSelect={selectLayer}
+                    onToggleVisibility={toggleLayerVisibility}
                   />
                 </ol>
               </section>
