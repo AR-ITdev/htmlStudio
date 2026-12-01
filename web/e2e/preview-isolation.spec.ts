@@ -11,7 +11,7 @@ test("isolates imported project preview without dropping CSS", async ({ page }) 
   });
 
   await page.goto("/studio");
-  await page.locator('input[type="file"]').setInputFiles([
+  await page.getByLabel("Seleziona file HTML, CSS e JavaScript del progetto").setInputFiles([
     fixture("preview-isolation.html"),
     fixture("preview-isolation.css"),
     fixture("preview-isolation.js"),

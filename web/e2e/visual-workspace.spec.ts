@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { readFile } from "node:fs/promises";
 
 test("commits inline text edits to the project source", async ({ page }) => {
   await page.goto("/studio");
@@ -114,4 +115,94 @@ test("downloads the generated project source", async ({ page }) => {
   const download = await downloadPromise;
 
   expect(download.suggestedFilename()).toBe("index.html");
+});
+
+test("saves and restores the editable project separately from the static ZIP", async ({ page }) => {
+  await page.goto("/studio");
+
+  const title = page.getByRole("textbox", { name: "Titolo · Apertura · titolo e pulsante" });
+  await title.click();
+  await page.keyboard.insertText("Titolo salvato nel progetto");
+  await page.getByRole("button", { name: "Aspetto" }).click();
+  await page.getByRole("button", { name: "Seleziona palette oliva" }).click();
+  await page.getByRole("button", { name: "Esporta progetto" }).click();
+
+  const siteZipPromise = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Scarica sito statico ZIP" }).click();
+  expect((await siteZipPromise).suggestedFilename()).toBe("index.zip");
+  await expect(page.getByText("Modifiche non salvate")).toBeVisible();
+
+  const projectPromise = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Salva progetto modificabile (.hstudio)" }).click();
+  const project = await projectPromise;
+  expect(project.suggestedFilename()).toBe("index.hstudio");
+  const projectPath = await project.path();
+  if (!projectPath) throw new Error("Il file progetto scaricato non è disponibile per il test.");
+
+  await page.getByLabel("Seleziona un progetto .hstudio").setInputFiles({
+    name: project.suggestedFilename(),
+    mimeType: "application/zip",
+    buffer: await readFile(projectPath),
+  });
+  await expect(page.getByRole("status").filter({ hasText: 'Progetto "index.hstudio" aperto.' })).toBeVisible();
+  await expect(page.getByText("Solo in questa scheda")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Apri modalità codice" })).toHaveAttribute("aria-pressed", "false");
+
+  await title.click();
+  await expect(title).toHaveText("Titolo salvato nel progetto");
+  await page.getByRole("button", { name: "Aspetto" }).click();
+  await expect(page.getByRole("button", { name: "Seleziona palette oliva" })).toHaveAttribute("aria-pressed", "true");
+});
+
+test("saves and restores imported code and its local files in .hstudio", async ({ page }) => {
+  await page.goto("/studio");
+  await page.getByRole("button", { name: "Importa progetto" }).click();
+  await page.getByLabel("Seleziona file HTML, CSS e JavaScript del progetto").setInputFiles([
+    {
+      name: "index.html",
+      mimeType: "text/html",
+      buffer: Buffer.from('<!doctype html><html><head><link rel="stylesheet" href="styles.css"></head><body><h1>Pagina importata</h1><script src="script.js"></script></body></html>'),
+    },
+    { name: "styles.css", mimeType: "text/css", buffer: Buffer.from("body { color: navy; }") },
+    { name: "script.js", mimeType: "text/javascript", buffer: Buffer.from("window.projectLoaded = true;") },
+  ]);
+  await expect(page.getByRole("heading", { name: "Modifica sorgente" })).toBeVisible();
+  await page.getByLabel("CSS · styles.css").fill("body { color: olive; }");
+  await page.getByLabel("JavaScript · script.js").fill("window.projectLoaded = false;");
+  await page.getByRole("button", { name: "Esporta progetto" }).click();
+
+  const projectPromise = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Salva progetto modificabile (.hstudio)" }).click();
+  const project = await projectPromise;
+  const projectPath = await project.path();
+  if (!projectPath) throw new Error("Il file progetto scaricato non è disponibile per il test.");
+  await page.getByLabel("Seleziona un progetto .hstudio").setInputFiles({
+    name: project.suggestedFilename(),
+    mimeType: "application/zip",
+    buffer: await readFile(projectPath),
+  });
+
+  await expect(page.getByLabel("HTML · index.html")).toHaveValue(/Pagina importata/);
+  await expect(page.getByLabel("CSS · styles.css")).toHaveValue("body { color: olive; }");
+  await expect(page.getByLabel("JavaScript · script.js")).toHaveValue("window.projectLoaded = false;");
+});
+
+test("rejects a corrupt .hstudio file without replacing unsaved work", async ({ page }) => {
+  await page.goto("/studio");
+
+  const title = page.getByRole("textbox", { name: "Titolo · Apertura · titolo e pulsante" });
+  await title.click();
+  await page.keyboard.insertText("Modifica da preservare");
+  await page.getByRole("button", { name: "Esporta progetto" }).click();
+
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.getByLabel("Seleziona un progetto .hstudio").setInputFiles({
+    name: "corrotto.hstudio",
+    mimeType: "application/zip",
+    buffer: Buffer.from("not a ZIP archive"),
+  });
+
+  await expect(page.getByText("L'archivio .hstudio è danneggiato o non valido.", { exact: true })).toBeVisible();
+  await expect(title).toHaveText("Modifica da preservare");
+  await expect(page.getByText("Modifiche non salvate")).toBeVisible();
 });

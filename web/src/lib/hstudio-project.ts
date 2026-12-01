@@ -1,0 +1,338 @@
+import { unzipSync } from "fflate";
+import {
+  activities,
+  sectionDefinitions,
+  type ActivityId,
+  type ContentKey,
+  type EditableCode,
+  type EditorMode,
+  type ProjectAsset,
+  type ProjectContent,
+  type SectionContent,
+  type SectionId,
+  type Theme,
+  type VisualEditorState,
+} from "@/lib/studio-data";
+import {
+  createProjectZip,
+  getProjectExportFiles,
+  type ProjectExportFile,
+} from "@/lib/project-files";
+
+const formatName = "hstudio";
+const formatVersion = 1;
+const manifestPath = "manifest.json";
+const maxAssetBytes = 20 * 1024 * 1024;
+const maxProjectBytes = 100 * 1024 * 1024;
+const maxManifestBytes = 1024 * 1024;
+const maxArchiveEntries = 1024;
+const contentKeys: ContentKey[] = ["title", "body", "button"];
+const activityIds = new Set(activities.map((activity) => activity.id));
+const sectionIds = new Set(Object.keys(sectionDefinitions));
+const themeIds = new Set<Theme>(["navy", "olive", "plum"]);
+const visualModes = new Set(["suggested", "blank"]);
+const codeModes = new Set<EditorMode>(["visual", "code"]);
+
+type AssetReference = { name: string; path: string };
+type HstudioManifest = {
+  format: typeof formatName;
+  version: typeof formatVersion;
+  mode: EditorMode;
+  visual: VisualEditorState;
+  code: {
+    html: AssetReference;
+    css: AssetReference[];
+    js: AssetReference[];
+  };
+};
+
+export type HstudioProject = {
+  mode: EditorMode;
+  visual: VisualEditorState;
+  code: EditableCode;
+};
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isSafeAssetName(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    value.trim().length > 0 &&
+    !/[\\/:*?"<>|\u0000-\u001f]/.test(value) &&
+    !/[. ]+$/.test(value)
+  );
+}
+
+function validateVisualState(value: unknown): VisualEditorState {
+  if (!isRecord(value)) throw new Error("Il progetto non contiene uno stato visuale valido.");
+  const { activity, startMode, sections, content, theme, layout } = value;
+  if (
+    !(activity === "" || typeof activity === "string" && activityIds.has(activity as ActivityId)) ||
+    typeof startMode !== "string" ||
+    !visualModes.has(startMode) ||
+    !Array.isArray(sections) ||
+    sections.some((section) => typeof section !== "string" || !sectionIds.has(section)) ||
+    new Set(sections).size !== sections.length ||
+    typeof theme !== "string" ||
+    !themeIds.has(theme as Theme) ||
+    (layout !== "spacious" && layout !== "compact") ||
+    !isRecord(content) ||
+    typeof content.brand !== "string" ||
+    !isRecord(content.sections)
+  ) {
+    throw new Error("Il progetto contiene dati visuali non validi.");
+  }
+
+  const sectionContent: ProjectContent["sections"] = {};
+  for (const [sectionId, sectionValue] of Object.entries(content.sections)) {
+    if (!sectionIds.has(sectionId) || !isRecord(sectionValue)) {
+      throw new Error("Il progetto contiene contenuti di sezione non validi.");
+    }
+
+    const parsed: SectionContent = {};
+    for (const [key, fieldValue] of Object.entries(sectionValue)) {
+      if (!contentKeys.includes(key as ContentKey) || typeof fieldValue !== "string") {
+        throw new Error("Il progetto contiene un campo di contenuto non valido.");
+      }
+      parsed[key as ContentKey] = fieldValue;
+    }
+    sectionContent[sectionId as SectionId] = parsed;
+  }
+
+  return {
+    activity: activity as ActivityId | "",
+    startMode: startMode as VisualEditorState["startMode"],
+    sections: sections as SectionId[],
+    content: { brand: content.brand, sections: sectionContent },
+    theme: theme as Theme,
+    layout,
+  };
+}
+
+function decodeText(data: Uint8Array, label: string) {
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(data);
+  } catch (error) {
+    throw new Error(`Il file "${label}" non contiene testo UTF-8 valido.`, { cause: error });
+  }
+}
+
+function getAssetContent(
+  files: Record<string, Uint8Array>,
+  reference: unknown,
+  label: string,
+  expectedPath: string,
+): ProjectAsset {
+  if (
+    !isRecord(reference) ||
+    !isSafeAssetName(reference.name) ||
+    reference.path !== expectedPath
+  ) {
+    throw new Error(`Il riferimento al file ${label} non è valido.`);
+  }
+  const data = files[reference.path];
+  if (!data) {
+    throw new Error(`Il file ${label} indicato nel progetto non è presente.`);
+  }
+  return { name: reference.name, content: decodeText(data, reference.name) };
+}
+
+function parseManifest(value: unknown, files: Record<string, Uint8Array>): HstudioProject {
+  if (
+    !isRecord(value) ||
+    value.format !== formatName ||
+    value.version !== formatVersion ||
+    typeof value.mode !== "string" ||
+    !codeModes.has(value.mode as EditorMode) ||
+    !isRecord(value.code) ||
+    !Array.isArray(value.code.css) ||
+    !Array.isArray(value.code.js)
+  ) {
+    throw new Error("Formato progetto non supportato o manifest non valido.");
+  }
+
+  const visual = validateVisualState(value.visual);
+  const html = getAssetContent(files, value.code.html, "HTML", "files/html/main.html");
+  const css = value.code.css.map((asset, index) =>
+    getAssetContent(files, asset, `CSS ${index + 1}`, `files/css/${index}.css`),
+  );
+  const js = value.code.js.map((asset, index) =>
+    getAssetContent(files, asset, `JavaScript ${index + 1}`, `files/js/${index}.js`),
+  );
+  const references = [
+    isRecord(value.code.html) ? value.code.html.path : "",
+    ...value.code.css.map((asset) => isRecord(asset) ? asset.path : ""),
+    ...value.code.js.map((asset) => isRecord(asset) ? asset.path : ""),
+  ];
+
+  if (references.some((path) => typeof path !== "string" || !path.startsWith("files/"))) {
+    throw new Error("Il manifest contiene percorsi di file non validi.");
+  }
+  if (new Set(references).size !== references.length) {
+    throw new Error("Il manifest riutilizza lo stesso percorso per più file.");
+  }
+
+  const expectedPaths = new Set([manifestPath, ...references as string[]]);
+  if (Object.keys(files).some((path) => !expectedPaths.has(path)) || expectedPaths.size !== Object.keys(files).length) {
+    throw new Error("L'archivio contiene file non dichiarati nel manifest.");
+  }
+
+  const code: EditableCode = { html: html.content, htmlName: html.name, css, js };
+  getProjectExportFiles(code);
+
+  return {
+    mode: value.mode as EditorMode,
+    visual,
+    code,
+  };
+}
+
+function createManifest(project: HstudioProject, references: HstudioManifest["code"]): HstudioManifest {
+  return {
+    format: formatName,
+    version: formatVersion,
+    mode: project.mode,
+    visual: project.visual,
+    code: references,
+  };
+}
+
+function assertArchiveSize(files: ProjectExportFile[]) {
+  const encoder = new TextEncoder();
+  let totalBytes = 0;
+  for (const file of files) {
+    const size = encoder.encode(file.content).byteLength;
+    if (file.name === manifestPath && size > maxManifestBytes) {
+      throw new Error("Il manifest supera il limite consentito.");
+    }
+    if (file.name !== manifestPath && size > maxAssetBytes) {
+      throw new Error(`Il file "${file.name}" supera il limite di 20 MB.`);
+    }
+    totalBytes += size;
+  }
+  if (totalBytes > maxProjectBytes) {
+    throw new Error("Il progetto supera il limite di 100 MB non compressi.");
+  }
+}
+
+export async function createHstudioArchive(project: HstudioProject) {
+  const files: ProjectExportFile[] = [];
+  const htmlPath = "files/html/main.html";
+  const cssReferences = project.code.css.map((asset, index) => ({
+    name: asset.name,
+    path: `files/css/${index}.css`,
+  }));
+  const jsReferences = project.code.js.map((asset, index) => ({
+    name: asset.name,
+    path: `files/js/${index}.js`,
+  }));
+  const references = {
+    html: { name: project.code.htmlName || "index.html", path: htmlPath },
+    css: cssReferences,
+    js: jsReferences,
+  };
+
+  files.push({ name: htmlPath, content: project.code.html, mimeType: "text/html;charset=utf-8" });
+  files.push(...project.code.css.map((asset, index) => ({
+    name: cssReferences[index].path,
+    content: asset.content,
+    mimeType: "text/css;charset=utf-8",
+  })));
+  files.push(...project.code.js.map((asset, index) => ({
+    name: jsReferences[index].path,
+    content: asset.content,
+    mimeType: "text/javascript;charset=utf-8",
+  })));
+  files.push({
+    name: manifestPath,
+    content: JSON.stringify(createManifest(project, references)),
+    mimeType: "application/json;charset=utf-8",
+  });
+  assertArchiveSize(files);
+
+  const archive = await createProjectZip(files);
+  if (archive.byteLength > maxProjectBytes) {
+    throw new Error("Il progetto supera il limite di 100 MB compressi.");
+  }
+  return archive;
+}
+
+export async function readHstudioProject(file: File): Promise<HstudioProject> {
+  if (!file.name.toLocaleLowerCase("en").endsWith(".hstudio")) {
+    throw new Error("Seleziona un file progetto con estensione .hstudio.");
+  }
+  if (file.size > maxProjectBytes) {
+    throw new Error("Il file .hstudio supera il limite di 100 MB compressi.");
+  }
+
+  let bytes: Uint8Array;
+  try {
+    bytes = new Uint8Array(await file.arrayBuffer());
+  } catch (error) {
+    throw new Error(`Non è stato possibile leggere "${file.name}".`, { cause: error });
+  }
+
+  const seenPaths = new Set<string>();
+  let totalBytes = 0;
+  let archiveError = "";
+  let files: Record<string, Uint8Array>;
+  try {
+    files = unzipSync(bytes, {
+      filter: (entry) => {
+        if (
+          entry.name !== manifestPath &&
+          (!entry.name.startsWith("files/") ||
+            entry.name.endsWith("/") ||
+            entry.name.split("/").some((part) => !part || part === "." || part === ".." || /[\\:\u0000-\u001f]/.test(part)))
+        ) {
+          archiveError = "L'archivio contiene un percorso non consentito.";
+          return false;
+        }
+        if (seenPaths.has(entry.name)) {
+          archiveError = "L'archivio contiene percorsi duplicati.";
+          return false;
+        }
+        if (seenPaths.size >= maxArchiveEntries) {
+          archiveError = "L'archivio contiene troppi file.";
+          return false;
+        }
+        seenPaths.add(entry.name);
+        if (!Number.isSafeInteger(entry.originalSize) || entry.originalSize < 0) {
+          archiveError = "L'archivio contiene una dimensione file non valida.";
+          return false;
+        }
+        if (entry.name === manifestPath && entry.originalSize > maxManifestBytes) {
+          archiveError = "Il manifest supera il limite consentito.";
+          return false;
+        }
+        if (entry.name !== manifestPath && entry.originalSize > maxAssetBytes) {
+          archiveError = `Il file "${entry.name}" supera il limite di 20 MB.`;
+          return false;
+        }
+        totalBytes += entry.originalSize;
+        if (totalBytes > maxProjectBytes) {
+          archiveError = "Il progetto supera il limite di 100 MB non compressi.";
+          return false;
+        }
+        return true;
+      },
+    });
+  } catch (error) {
+    throw new Error("L'archivio .hstudio è danneggiato o non valido.", { cause: error });
+  }
+
+  if (archiveError) throw new Error(archiveError);
+  const manifestData = files[manifestPath];
+  if (!manifestData) throw new Error("Il file .hstudio non contiene il manifest del progetto.");
+
+  let manifest: unknown;
+  try {
+    manifest = JSON.parse(decodeText(manifestData, "manifest.json")) as unknown;
+  } catch (error) {
+    throw new Error("Il manifest del progetto non è un JSON valido.", { cause: error });
+  }
+
+  return parseManifest(manifest, files);
+}

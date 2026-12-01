@@ -21,14 +21,15 @@ import {
   fieldHints,
   sectionDefinitions,
   suggestedSections,
-  type ActivityId,
   type ContentKey,
   type Device,
   type EditableCode,
+  type StartMode,
   type Layout,
   type ProjectContent,
   type SectionId,
   type Theme,
+  type VisualEditorState,
 } from "@/lib/studio-data";
 import {
   createCodePreviewDocument,
@@ -40,18 +41,10 @@ import {
   importProjectFiles,
   type ProjectExportFile,
 } from "@/lib/project-files";
+import { createHstudioArchive, readHstudioProject } from "@/lib/hstudio-project";
 import styles from "./StudioApp.module.css";
 
 type Panel = "activity" | "structure" | "appearance" | "code" | "export";
-type StartMode = "suggested" | "blank";
-type VisualEditorState = {
-  activity: ActivityId | "";
-  startMode: StartMode;
-  sections: SectionId[];
-  content: ProjectContent;
-  theme: Theme;
-  layout: Layout;
-};
 type EditorHistoryState = {
   past: VisualEditorState[];
   present: VisualEditorState;
@@ -59,6 +52,7 @@ type EditorHistoryState = {
 };
 type EditorHistoryAction =
   | { type: "commit"; next: VisualEditorState }
+  | { type: "load"; state: VisualEditorState }
   | { type: "undo" }
   | { type: "redo" }
   | { type: "reset" };
@@ -104,6 +98,8 @@ function editorHistoryReducer(state: EditorHistoryState, action: EditorHistoryAc
         present: action.next,
         future: [],
       };
+    case "load":
+      return { past: [], present: action.state, future: [] };
     case "undo": {
       if (!state.past.length) return state;
       const previous = state.past[state.past.length - 1];
@@ -315,6 +311,15 @@ function getSectionValues(content: ProjectContent, sectionId: SectionId) {
   return content.sections[sectionId] ?? {};
 }
 
+function getHstudioFileName(htmlName: string) {
+  const baseName = htmlName
+    .replace(/\.html?$/i, "")
+    .replace(/[\\/:*?"<>|\u0000-\u001f]/g, "_")
+    .trim()
+    .replace(/[. ]+$/, "");
+  return `${baseName || "landing-page"}.hstudio`;
+}
+
 export function StudioApp() {
   const [visualHistory, dispatchVisualHistory] = useReducer(editorHistoryReducer, initialEditorHistoryState);
   const { activity, startMode, sections, content, theme, layout } = visualHistory.present;
@@ -339,6 +344,7 @@ export function StudioApp() {
   const [structureMessage, setStructureMessage] = useState("");
   const [isImporting, setIsImporting] = useState(false);
   const [isExportingZip, setIsExportingZip] = useState(false);
+  const [isSavingProject, setIsSavingProject] = useState(false);
   const [isFileDrag, setIsFileDrag] = useState(false);
   const [draggedSection, setDraggedSection] = useState<SectionId | null>(null);
   const [contextMenu, setContextMenu] = useState<{
@@ -347,6 +353,7 @@ export function StudioApp() {
     sectionId: SectionId | null;
   } | null>(null);
   const importInputRef = useRef<HTMLInputElement>(null);
+  const hstudioInputRef = useRef<HTMLInputElement>(null);
   const contextMenuRef = useRef<HTMLDivElement>(null);
 
   const selectedActivity = activities.find((item) => item.id === activity);
@@ -562,6 +569,7 @@ export function StudioApp() {
       setCodeDirty(false);
       setCodeMode(true);
       setActivePanel("code");
+      markUnsaved();
       return;
     }
     if (codeDirty) {
@@ -571,6 +579,7 @@ export function StudioApp() {
     }
     setCodeMode(false);
     setActivePanel(null);
+    markUnsaved();
   }
 
   function discardCodeChanges() {
@@ -578,6 +587,7 @@ export function StudioApp() {
     setCodeDirty(false);
     setPendingCodeExit(false);
     setActivePanel(null);
+    markUnsaved();
   }
 
   function updateCodeHtml(value: string) {
@@ -656,6 +666,42 @@ export function StudioApp() {
     void importFiles(files);
   }
 
+  async function openHstudioProject(file: File) {
+    if (
+      hasUnsavedChanges &&
+      !window.confirm("Aprire un altro progetto sostituirà le modifiche non salvate. Vuoi continuare?")
+    ) {
+      return;
+    }
+
+    setIsImporting(true);
+    setImportError("");
+    setImportWarnings([]);
+    setFileMessage("");
+    try {
+      const project = await readHstudioProject(file);
+      dispatchVisualHistory({ type: "load", state: project.visual });
+      setDraftCode(project.code);
+      setCodeMode(project.mode === "code");
+      setCodeDirty(false);
+      setPendingCodeExit(false);
+      setActivePanel(project.mode === "code" ? "code" : null);
+      setHasUnsavedChanges(false);
+      setFileMessage(`Progetto "${file.name}" aperto.`);
+    } catch (error) {
+      setImportError(error instanceof Error ? error.message : "Apertura del progetto non riuscita.");
+    } finally {
+      setIsImporting(false);
+    }
+  }
+
+  function handleHstudioFile(event: ChangeEvent<HTMLInputElement>) {
+    const input = event.currentTarget;
+    const file = input.files?.[0];
+    input.value = "";
+    if (file) void openHstudioProject(file);
+  }
+
   function handleFileDragEnter(event: DragEvent<HTMLDivElement>) {
     if (Array.from(event.dataTransfer.types).includes("Files")) setIsFileDrag(true);
   }
@@ -715,13 +761,42 @@ export function StudioApp() {
       link.click();
       link.remove();
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-      setHasUnsavedChanges(false);
-      setCodeDirty(false);
-      setFileMessage(`Archivio ${archiveName} scaricato sul tuo computer.`);
+      setFileMessage(`Sito statico ${archiveName} scaricato. Per salvare il progetto modificabile, usa il formato .hstudio.`);
     } catch (error) {
       setImportError(error instanceof Error ? error.message : "Creazione dell'archivio ZIP non riuscita.");
     } finally {
       setIsExportingZip(false);
+    }
+  }
+
+  async function downloadHstudioProject() {
+    setIsSavingProject(true);
+    setImportError("");
+    setFileMessage("");
+    try {
+      const code = codeMode ? draftCode : createCurrentCode();
+      const archive = await createHstudioArchive({
+        mode: codeMode ? "code" : "visual",
+        visual: visualHistory.present,
+        code,
+      });
+      const archiveName = getHstudioFileName(code.htmlName);
+      const blob = new Blob([new Uint8Array(archive)], { type: "application/zip" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = archiveName;
+      document.body.append(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setHasUnsavedChanges(false);
+      setCodeDirty(false);
+      setFileMessage(`Progetto modificabile ${archiveName} salvato sul tuo computer.`);
+    } catch (error) {
+      setImportError(error instanceof Error ? error.message : "Salvataggio del progetto non riuscito.");
+    } finally {
+      setIsSavingProject(false);
     }
   }
 
@@ -965,6 +1040,15 @@ export function StudioApp() {
         aria-label="Seleziona file HTML, CSS e JavaScript del progetto"
         onChange={handleImportFiles}
       />
+      <input
+        ref={hstudioInputRef}
+        className={styles.hiddenInput}
+        type="file"
+        accept=".hstudio,application/zip"
+        tabIndex={-1}
+        aria-label="Seleziona un progetto .hstudio"
+        onChange={handleHstudioFile}
+      />
 
       <div className={styles.workspace}>
         <nav className={styles.toolRail} role="toolbar" aria-label="Strumenti visuali">
@@ -1207,8 +1291,25 @@ export function StudioApp() {
 
             {activePanel === "export" && (
               <section aria-labelledby="export-panel-title">
-                <h3 id="export-panel-title">File del progetto</h3>
-                <p className={styles.panelHint}>L&apos;esportazione viene preparata nel browser. Scarica i file singolarmente o come archivio ZIP.</p>
+                <h3 id="export-panel-title">Salva ed esporta</h3>
+                <p className={styles.panelHint}>Il progetto modificabile .hstudio e il sito statico ZIP sono file distinti, preparati nel browser.</p>
+                <button
+                  className={styles.zipButton}
+                  type="button"
+                  disabled={isSavingProject || isImporting}
+                  onClick={() => void downloadHstudioProject()}
+                >
+                  {isSavingProject ? "Salvo il progetto…" : "Salva progetto modificabile (.hstudio)"}
+                </button>
+                <button
+                  className={styles.returnVisualButton}
+                  type="button"
+                  disabled={isImporting}
+                  onClick={() => hstudioInputRef.current?.click()}
+                >
+                  {isImporting ? "Apro il progetto…" : "Apri progetto .hstudio"}
+                </button>
+                <h4>File del sito statico</h4>
                 <ul className={styles.exportList}>
                   {exportFiles.map((file) => (
                     <li key={file.name}>
@@ -1223,7 +1324,7 @@ export function StudioApp() {
                   disabled={isExportingZip}
                   onClick={() => void downloadProjectArchive()}
                 >
-                  {isExportingZip ? "Creo lo ZIP…" : "Scarica progetto ZIP"}
+                  {isExportingZip ? "Creo lo ZIP…" : "Scarica sito statico ZIP"}
                 </button>
               </section>
             )}
