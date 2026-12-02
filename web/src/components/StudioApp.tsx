@@ -309,11 +309,20 @@ function toArrayBuffer(bytes: Uint8Array) {
   return buffer;
 }
 
+function toBlobBytes(bytes: Uint8Array): Uint8Array<ArrayBuffer> {
+  if (bytes.buffer instanceof ArrayBuffer) {
+    return new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  }
+  const buffer = new ArrayBuffer(bytes.byteLength);
+  new Uint8Array(buffer).set(bytes);
+  return new Uint8Array(buffer);
+}
+
 function createImagePreviews(images: ProjectImageAsset[]): PreviewImageAsset[] {
   const previews: PreviewImageAsset[] = [];
   try {
     for (const image of images) {
-      const blob = new Blob([toArrayBuffer(image.content)], { type: image.mimeType });
+      const blob = new Blob([toBlobBytes(image.content)], { type: image.mimeType });
       previews.push({ ...image, previewUrl: URL.createObjectURL(blob) });
     }
     return previews;

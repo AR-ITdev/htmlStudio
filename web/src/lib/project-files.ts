@@ -385,7 +385,7 @@ export function getImportWarnings(
 }
 
 export async function createProjectZip(files: ProjectExportFile[]) {
-  const archive: Record<string, Uint8Array> = {};
+  const archive: Record<string, Uint8Array | [Uint8Array, { level: 0 }]> = {};
   const encoder = new TextEncoder();
   let totalBytes = 0;
   for (const file of files) {
@@ -397,7 +397,10 @@ export async function createProjectZip(files: ProjectExportFile[]) {
     if (totalBytes > maxProjectBytes) {
       throw new Error("Il progetto supera il limite di 100 MB non compressi.");
     }
-    archive[file.name] = content;
+    archive[file.name] =
+      file.mimeType.startsWith("image/") && file.mimeType !== "image/svg+xml"
+        ? [content, { level: 0 }]
+        : content;
   }
   const { zip } = await import("fflate");
   return new Promise<Uint8Array>((resolve, reject) => {
