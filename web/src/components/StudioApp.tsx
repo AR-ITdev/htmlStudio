@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import Image from "next/image";
 import {
   Fragment,
   useCallback,
@@ -35,6 +36,8 @@ import {
   type SectionSpacing,
   type StartMode,
   type Layout,
+  type PreviewImageAsset,
+  type ProjectImageAsset,
   type ProjectContent,
   type SectionId,
   type SectionTextAlignment,
@@ -58,19 +61,33 @@ import {
   pruneSectionButtonLinks,
   pruneSectionFieldOrders,
   pruneSectionSpacings,
+  pruneSectionImages,
   type LayerNode,
 } from "@/lib/layer-model";
 import {
   createProjectZip,
   getProjectExportFiles,
   importProjectFiles,
+  getImportWarnings,
+  replaceImageAssetReferences,
   type ProjectExportFile,
 } from "@/lib/project-files";
 import { createHstudioArchive, readHstudioProject } from "@/lib/hstudio-project";
 import { isSafeLinkHref } from "@/lib/safe-link";
+import {
+  getCodeByteSize,
+  getImageExtension,
+  getImageAssetsByteSize,
+  maxImageAssetBytes,
+  maxImageAssets,
+  maxProjectBytes,
+  normalizeAssetName,
+  readImageAsset,
+  validateImageAsset,
+} from "@/lib/asset-policy";
 import styles from "./StudioApp.module.css";
 
-type Panel = "activity" | "structure" | "appearance" | "layers" | "code" | "export";
+type Panel = "activity" | "structure" | "appearance" | "layers" | "assets" | "code" | "export";
 type EditorHistoryState = {
   past: VisualEditorState[];
   present: VisualEditorState;
@@ -104,7 +121,8 @@ type IconName =
   | "eye"
   | "eyeOff"
   | "lock"
-  | "unlock";
+  | "unlock"
+  | "images";
 
 const maxHistoryEntries = 50;
 const invalidLinkMessage = "Usa un URL http/https, mailto o tel oppure un percorso o un'ancora locale validi.";
@@ -173,6 +191,7 @@ const initialVisualEditorState: VisualEditorState = {
   sectionSpacings: {},
   sectionFieldOrders: {},
   layerTextStyles: {},
+  sectionImages: {},
   content: { brand: "", sections: {} },
   theme: "navy",
   layout: "spacious",
@@ -221,7 +240,6 @@ const themes: { id: Theme; label: string; colors: string[]; accessibleLabel: str
   { id: "olive", label: "Oliva", colors: ["#48533e", "#c2aa68", "#f4f0e2"], accessibleLabel: "Seleziona palette oliva" },
   { id: "plum", label: "Prugna", colors: ["#55404e", "#c7a2a3", "#f6f0ed"], accessibleLabel: "Seleziona palette prugna" },
 ];
-
 const layouts: { id: Layout; label: string; description: string }[] = [
   { id: "spacious", label: "Aria", description: "Più spazio tra le sezioni" },
   { id: "compact", label: "Compatta", description: "Contenuti più vicini" },
@@ -265,9 +283,30 @@ const panelTitles: Record<Panel, string> = {
   structure: "Struttura",
   appearance: "Aspetto",
   layers: "Livelli",
+  assets: "Risorse",
   code: "Modalità codice",
   export: "Esporta progetto",
 };
+
+function toArrayBuffer(bytes: Uint8Array) {
+  const buffer = new ArrayBuffer(bytes.byteLength);
+  new Uint8Array(buffer).set(bytes);
+  return buffer;
+}
+
+function createImagePreviews(images: ProjectImageAsset[]): PreviewImageAsset[] {
+  const previews: PreviewImageAsset[] = [];
+  try {
+    for (const image of images) {
+      const blob = new Blob([toArrayBuffer(image.content)], { type: image.mimeType });
+      previews.push({ ...image, previewUrl: URL.createObjectURL(blob) });
+    }
+    return previews;
+  } catch (error) {
+    previews.forEach((image) => URL.revokeObjectURL(image.previewUrl));
+    throw error;
+  }
+}
 
 function Icon({ name }: { name: IconName }) {
   switch (name) {
@@ -293,6 +332,8 @@ function Icon({ name }: { name: IconName }) {
       return <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>;
     case "add":
       return <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>;
+    case "images":
+      return <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2" /><circle cx="8" cy="9" r="1.5" /><path d="m4 17 5-5 3 3 3-4 5 6" /></svg>;
     case "desktop":
       return <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="1" /><path d="M8 21h8m-4-4v4" /></svg>;
     case "tablet":
@@ -657,6 +698,7 @@ export function StudioApp() {
     sectionSpacings,
     sectionFieldOrders,
     layerTextStyles,
+    sectionImages,
     content,
     theme,
     layout,
@@ -680,6 +722,10 @@ export function StudioApp() {
   const [importWarnings, setImportWarnings] = useState<string[]>([]);
   const [importError, setImportError] = useState("");
   const [fileMessage, setFileMessage] = useState("");
+  const [assetMessage, setAssetMessage] = useState("");
+  const [assetError, setAssetError] = useState("");
+  const [isImportingAssets, setIsImportingAssets] = useState(false);
+  const [imageAssets, setImageAssets] = useState<PreviewImageAsset[]>([]);
   const [structureMessage, setStructureMessage] = useState("");
   const [isImporting, setIsImporting] = useState(false);
   const [isExportingZip, setIsExportingZip] = useState(false);
@@ -704,6 +750,10 @@ export function StudioApp() {
   } | null>(null);
   const importInputRef = useRef<HTMLInputElement>(null);
   const hstudioInputRef = useRef<HTMLInputElement>(null);
+  const imageInputRef = useRef<HTMLInputElement>(null);
+  const replaceImageInputRef = useRef<HTMLInputElement>(null);
+  const imageAssetsRef = useRef(imageAssets);
+  const replacingImageIdRef = useRef<string | null>(null);
   const contextMenuRef = useRef<HTMLDivElement>(null);
 
   const selectedActivity = activities.find((item) => item.id === activity);
@@ -805,7 +855,10 @@ export function StudioApp() {
     const query = search.trim().toLocaleLowerCase("it");
     return activities.filter((item) => item.label.toLocaleLowerCase("it").includes(query));
   }, [search]);
-  const codePreview = useMemo(() => createCodePreviewDocument(draftCode), [draftCode]);
+  const codePreview = useMemo(
+    () => createCodePreviewDocument(draftCode, imageAssets),
+    [draftCode, imageAssets],
+  );
   const exportFiles = useMemo(
     () =>
       getProjectExportFiles(
@@ -822,11 +875,14 @@ export function StudioApp() {
               sectionButtonLinks,
               sectionFieldOrders,
               sectionSpacings,
+              imageAssets,
+              sectionImages,
               sections,
               theme,
             }),
+        imageAssets,
       ),
-    [codeMode, content, draftCode, hiddenLayerIds, layerTextStyles, layout, sectionAlignments, sectionBackgrounds, sectionButtonLinks, sectionFieldOrders, sectionSpacings, sections, selectedActivity?.label, theme],
+    [codeMode, content, draftCode, hiddenLayerIds, imageAssets, layerTextStyles, layout, sectionAlignments, sectionBackgrounds, sectionButtonLinks, sectionFieldOrders, sectionImages, sectionSpacings, sections, selectedActivity?.label, theme],
   );
   const previewWidth = `min(100%, ${previewWidthPx}px)`;
 
@@ -890,6 +946,23 @@ export function StudioApp() {
     window.addEventListener("beforeunload", warnBeforeLeaving);
     return () => window.removeEventListener("beforeunload", warnBeforeLeaving);
   }, [hasUnsavedChanges]);
+
+  useEffect(() => {
+    imageAssetsRef.current = imageAssets;
+  }, [imageAssets]);
+
+  useEffect(() => () => {
+    imageAssetsRef.current.forEach((asset) => URL.revokeObjectURL(asset.previewUrl));
+  }, []);
+
+  function updateImageAssets(nextAssets: PreviewImageAsset[]) {
+    const retainedUrls = new Set(nextAssets.map((asset) => asset.previewUrl));
+    imageAssetsRef.current.forEach((asset) => {
+      if (!retainedUrls.has(asset.previewUrl)) URL.revokeObjectURL(asset.previewUrl);
+    });
+    imageAssetsRef.current = nextAssets;
+    setImageAssets(nextAssets);
+  }
 
   function commitVisualChange(next: VisualEditorState) {
     dispatchVisualHistory({ type: "commit", next });
@@ -1001,6 +1074,32 @@ export function StudioApp() {
     });
   }
 
+  function updateSectionImage(sectionId: SectionId, assetId: string) {
+    const nextImages = { ...sectionImages };
+    if (!assetId) {
+      delete nextImages[sectionId];
+    } else {
+      if (!imageAssets.some((asset) => asset.id === assetId)) return;
+      nextImages[sectionId] = { assetId, altText: "" };
+    }
+    commitVisualChange({
+      ...visualHistory.present,
+      sectionImages: nextImages,
+    });
+  }
+
+  function updateSectionImageAlt(sectionId: SectionId, altText: string) {
+    const current = sectionImages[sectionId];
+    if (!current || current.altText === altText) return;
+    commitVisualChange({
+      ...visualHistory.present,
+      sectionImages: {
+        ...sectionImages,
+        [sectionId]: { ...current, altText },
+      },
+    });
+  }
+
   function createCurrentCode(): EditableCode {
     return createEditableCode({
       activity: selectedActivity?.label ?? "",
@@ -1013,6 +1112,8 @@ export function StudioApp() {
       sectionButtonLinks,
       sectionFieldOrders,
       sectionSpacings,
+      imageAssets,
+      sectionImages,
       sections,
       theme,
     });
@@ -1230,6 +1331,7 @@ export function StudioApp() {
       sectionFieldOrders: pruneSectionFieldOrders(sectionFieldOrders, nextSections),
       sectionSpacings: pruneSectionSpacings(sectionSpacings, nextSections),
       layerTextStyles: pruneLayerTextStyles(layerTextStyles, nextSections),
+      sectionImages: pruneSectionImages(sectionImages, nextSections),
     });
     setSelectedLayerIds(["page"]);
     setStructureMessage(
@@ -1317,6 +1419,7 @@ export function StudioApp() {
       sectionFieldOrders: pruneSectionFieldOrders(sectionFieldOrders, nextSections),
       sectionSpacings: pruneSectionSpacings(sectionSpacings, nextSections),
       layerTextStyles: pruneLayerTextStyles(layerTextStyles, nextSections),
+      sectionImages: pruneSectionImages(sectionImages, nextSections),
     });
     setSelectedLayerIds((current) => {
       const remaining = current.filter(
@@ -1406,7 +1509,8 @@ export function StudioApp() {
     setFileMessage("");
     try {
       const imported = await importProjectFiles(files);
-      dispatchVisualHistory({ type: "reset" });
+      dispatchVisualHistory({ type: "load", state: initialVisualEditorState });
+      updateImageAssets([]);
       setDraftCode(imported.code);
       setCodeMode(true);
       setCodeDirty(true);
@@ -1415,6 +1519,8 @@ export function StudioApp() {
       setSelectedLayerIds(["page"]);
       setLayerMessage("");
       setImportWarnings(imported.warnings);
+      setAssetMessage("");
+      setAssetError("");
       setHasUnsavedChanges(true);
       setFileMessage(
         `Progetto "${imported.code.htmlName}" importato. Puoi modificarlo in modalità codice ed esportarlo.`,
@@ -1424,6 +1530,166 @@ export function StudioApp() {
     } finally {
       setIsImporting(false);
     }
+  }
+
+  async function importImageFiles(files: File[]) {
+    if (!files.length) return;
+    setIsImportingAssets(true);
+    setAssetMessage("");
+    setAssetError("");
+    try {
+      if (imageAssets.length + files.length > maxImageAssets) {
+        throw new Error("Il progetto può contenere al massimo 200 immagini.");
+      }
+
+      const currentCode = codeMode ? draftCode : createCurrentCode();
+      const currentBytes = getCodeByteSize(currentCode) + getImageAssetsByteSize(imageAssets);
+      const incomingBytes = files.reduce((total, file) => total + file.size, 0);
+      if (currentBytes + incomingBytes > maxProjectBytes) {
+        throw new Error("Le immagini superano il limite di 100 MB non compressi per progetto.");
+      }
+
+      const names = new Set([
+        ...imageAssets.map((asset) => asset.name.toLocaleLowerCase("en")),
+        ...currentCode.css.map((asset) => asset.name.toLocaleLowerCase("en")),
+        ...currentCode.js.map((asset) => asset.name.toLocaleLowerCase("en")),
+        currentCode.htmlName.toLocaleLowerCase("en"),
+      ]);
+      const imported: ProjectImageAsset[] = [];
+      for (const file of files) {
+        const name = normalizeAssetName(file.name);
+        const key = name.toLocaleLowerCase("en");
+        if (names.has(key)) {
+          throw new Error(`Il nome "${name}" è duplicato o collide con un altro file del progetto.`);
+        }
+        names.add(key);
+        if (file.size > maxImageAssetBytes) {
+          throw new Error(`Il file "${name}" supera il limite di 20 MB.`);
+        }
+        imported.push(await readImageAsset(file));
+      }
+
+      const incoming = createImagePreviews(imported);
+      const nextAssets = [...imageAssets, ...incoming];
+      if (getCodeByteSize(currentCode) + getImageAssetsByteSize(nextAssets) > maxProjectBytes) {
+        incoming.forEach((asset) => URL.revokeObjectURL(asset.previewUrl));
+        throw new Error("Le immagini superano il limite di 100 MB non compressi per progetto.");
+      }
+      updateImageAssets(nextAssets);
+      if (codeMode) {
+        setImportWarnings(getImportWarnings(draftCode.html, draftCode.css, draftCode.js, nextAssets));
+      }
+      markUnsaved();
+      setAssetMessage(`${imported.length} ${imported.length === 1 ? "immagine aggiunta" : "immagini aggiunte"} alla libreria.`);
+    } catch (error) {
+      setAssetError(error instanceof Error ? error.message : "Importazione delle immagini non riuscita.");
+    } finally {
+      setIsImportingAssets(false);
+    }
+  }
+
+  async function replaceImageAsset(file: File | undefined) {
+    const assetId = replacingImageIdRef.current;
+    replacingImageIdRef.current = null;
+    if (!file || !assetId) return;
+    setIsImportingAssets(true);
+    setAssetMessage("");
+    setAssetError("");
+    try {
+      const existing = imageAssets.find((asset) => asset.id === assetId);
+      if (!existing) throw new Error("L'immagine da sostituire non è più disponibile.");
+      const currentCode = codeMode ? draftCode : createCurrentCode();
+      if (
+        getCodeByteSize(currentCode) +
+          getImageAssetsByteSize(imageAssets) -
+          existing.content.byteLength +
+          file.size >
+        maxProjectBytes
+      ) {
+        throw new Error("La sostituzione supererebbe il limite di 100 MB non compressi per progetto.");
+      }
+
+      const readAsset = await readImageAsset(file);
+      const replacementName = readAsset.mimeType === existing.mimeType
+        ? existing.name
+        : normalizeAssetName(
+            `${existing.name.replace(/\.[^.]+$/, "")}.${getImageExtension(readAsset.mimeType)}`,
+          );
+      const reservedNames = [
+        ...imageAssets.filter((asset) => asset.id !== existing.id).map((asset) => asset.name),
+        ...currentCode.css.map((asset) => asset.name),
+        ...currentCode.js.map((asset) => asset.name),
+        currentCode.htmlName,
+      ].map((name) => name.toLocaleLowerCase("en"));
+      if (reservedNames.includes(replacementName.toLocaleLowerCase("en"))) {
+        throw new Error(`Il nome "${replacementName}" collide con un altro file del progetto.`);
+      }
+      const replacement = validateImageAsset({
+        ...readAsset,
+        id: existing.id,
+        name: replacementName,
+      });
+      const preview = createImagePreviews([replacement])[0];
+      if (
+        getCodeByteSize(currentCode) +
+          getImageAssetsByteSize(imageAssets) -
+          existing.content.byteLength +
+          replacement.content.byteLength >
+        maxProjectBytes
+      ) {
+        URL.revokeObjectURL(preview.previewUrl);
+        throw new Error("La sostituzione supererebbe il limite di 100 MB non compressi per progetto.");
+      }
+      const nextAssets = imageAssets.map((asset) => asset.id === assetId ? preview : asset);
+      updateImageAssets(nextAssets);
+      const nextCode = codeMode
+        ? replaceImageAssetReferences(draftCode, existing.name, replacement.name)
+        : draftCode;
+      if (codeMode && nextCode !== draftCode) {
+        setDraftCode(nextCode);
+        setCodeDirty(true);
+      }
+      if (codeMode) {
+        setImportWarnings(getImportWarnings(nextCode.html, nextCode.css, nextCode.js, nextAssets));
+      }
+      markUnsaved();
+      setAssetMessage(`Immagine "${existing.name}" sostituita.`);
+    } catch (error) {
+      setAssetError(error instanceof Error ? error.message : "Sostituzione dell'immagine non riuscita.");
+    } finally {
+      setIsImportingAssets(false);
+    }
+  }
+
+  function removeImageAsset(assetId: string) {
+    if (Object.values(sectionImages).some((image) => image?.assetId === assetId)) {
+      setAssetError("Rimuovi prima l'immagine dalle sezioni a cui è assegnata.");
+      return;
+    }
+    const asset = imageAssets.find((image) => image.id === assetId);
+    if (!asset) return;
+    const nextAssets = imageAssets.filter((image) => image.id !== assetId);
+    updateImageAssets(nextAssets);
+    setAssetError("");
+    if (codeMode) {
+      setImportWarnings(getImportWarnings(draftCode.html, draftCode.css, draftCode.js, nextAssets));
+    }
+    markUnsaved();
+    setAssetMessage(`Immagine "${asset.name}" rimossa dalla libreria.`);
+  }
+
+  function handleImageFiles(event: ChangeEvent<HTMLInputElement>) {
+    const input = event.currentTarget;
+    const files = Array.from(input.files ?? []);
+    input.value = "";
+    void importImageFiles(files);
+  }
+
+  function handleImageReplacement(event: ChangeEvent<HTMLInputElement>) {
+    const input = event.currentTarget;
+    const file = input.files?.[0];
+    input.value = "";
+    void replaceImageAsset(file);
   }
 
   function handleImportFiles(event: ChangeEvent<HTMLInputElement>) {
@@ -1447,7 +1713,9 @@ export function StudioApp() {
     setFileMessage("");
     try {
       const project = await readHstudioProject(file);
+      const previews = createImagePreviews(project.images);
       dispatchVisualHistory({ type: "load", state: project.visual });
+      updateImageAssets(previews);
       setDraftCode(project.code);
       setCodeMode(project.mode === "code");
       setCodeDirty(false);
@@ -1456,6 +1724,8 @@ export function StudioApp() {
       setSelectedLayerIds(["page"]);
       setLayerMessage("");
       setHasUnsavedChanges(false);
+      setAssetError("");
+      setAssetMessage(`${project.images.length} ${project.images.length === 1 ? "immagine caricata" : "immagini caricate"} nella libreria.`);
       setFileMessage(`Progetto "${file.name}" aperto.`);
     } catch (error) {
       setImportError(error instanceof Error ? error.message : "Apertura del progetto non riuscita.");
@@ -1469,6 +1739,15 @@ export function StudioApp() {
     const file = input.files?.[0];
     input.value = "";
     if (file) void openHstudioProject(file);
+  }
+
+  function assertSectionImageAltText() {
+    const missing = Object.entries(sectionImages).find(([, image]) => !image?.altText.trim());
+    if (missing) {
+      throw new Error(
+        `Inserisci il testo alternativo per l'immagine assegnata a "${sectionDefinitions[missing[0] as SectionId].label}".`,
+      );
+    }
   }
 
   function handleFileDragEnter(event: DragEvent<HTMLDivElement>) {
@@ -1497,7 +1776,10 @@ export function StudioApp() {
 
   function downloadProjectFile(file: ProjectExportFile) {
     try {
-      const blob = new Blob([file.content], { type: file.mimeType });
+      assertSectionImageAltText();
+      const blob = new Blob([
+        typeof file.content === "string" ? file.content : toArrayBuffer(file.content),
+      ], { type: file.mimeType });
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
@@ -1518,6 +1800,7 @@ export function StudioApp() {
     setImportError("");
     setFileMessage("");
     try {
+      assertSectionImageAltText();
       const archive = await createProjectZip(exportFiles);
       const htmlName = exportFiles[0]?.name ?? "index.html";
       const archiveName = `${htmlName.replace(/\.html?$/i, "") || "landing-page"}.zip`;
@@ -1543,11 +1826,18 @@ export function StudioApp() {
     setImportError("");
     setFileMessage("");
     try {
+      assertSectionImageAltText();
       const code = codeMode ? draftCode : createCurrentCode();
       const archive = await createHstudioArchive({
         mode: codeMode ? "code" : "visual",
         visual: visualHistory.present,
         code,
+        images: imageAssets.map(({ id, name, mimeType, content }) => ({
+          id,
+          name,
+          mimeType,
+          content,
+        })),
       });
       const archiveName = getHstudioFileName(code.htmlName);
       const blob = new Blob([new Uint8Array(archive)], { type: "application/zip" });
@@ -1755,6 +2045,10 @@ export function StudioApp() {
               }
               return null;
             };
+            const sectionImage = sectionImages[sectionId];
+            const sectionImageAsset = sectionImage
+              ? imageAssets.find((asset) => asset.id === sectionImage.assetId)
+              : undefined;
 
             return (
               <section
@@ -1799,6 +2093,16 @@ export function StudioApp() {
                 <span className={styles.sectionKicker}>
                   {isHero ? selectedActivity?.label ?? "La tua attività" : definition.label}
                 </span>
+                {sectionImageAsset && (
+                  <Image
+                    className={styles.previewSectionImage}
+                    src={sectionImageAsset.previewUrl}
+                    alt={sectionImage?.altText ?? ""}
+                    width={600}
+                    height={400}
+                    unoptimized
+                  />
+                )}
                 {getOrderedSectionFields(sectionId, sectionFieldOrders).map((field) => (
                   <Fragment key={field}>{renderSectionField(field)}</Fragment>
                 ))}
@@ -1925,6 +2229,25 @@ export function StudioApp() {
         aria-label="Seleziona un progetto .hstudio"
         onChange={handleHstudioFile}
       />
+      <input
+        ref={imageInputRef}
+        className={styles.hiddenInput}
+        type="file"
+        accept=".png,.jpg,.jpeg,.webp,.gif,.svg,image/png,image/jpeg,image/webp,image/gif,image/svg+xml"
+        multiple
+        tabIndex={-1}
+        aria-label="Seleziona immagini da aggiungere alla libreria"
+        onChange={handleImageFiles}
+      />
+      <input
+        ref={replaceImageInputRef}
+        className={styles.hiddenInput}
+        type="file"
+        accept=".png,.jpg,.jpeg,.webp,.gif,.svg,image/png,image/jpeg,image/webp,image/gif,image/svg+xml"
+        tabIndex={-1}
+        aria-label="Seleziona un'immagine sostitutiva"
+        onChange={handleImageReplacement}
+      />
 
       <div className={styles.workspace}>
         <nav className={styles.toolRail} role="toolbar" aria-label="Strumenti visuali">
@@ -1933,6 +2256,7 @@ export function StudioApp() {
             ["structure", "sections"],
             ["appearance", "appearance"],
             ["layers", "layers"],
+            ["assets", "images"],
           ] as const).map(([panel, icon]) => (
             <IconButton
               key={panel}
@@ -1980,7 +2304,7 @@ export function StudioApp() {
               <iframe
                 className={styles.codePreview}
                 title="Anteprima isolata della landing page"
-                sandbox=""
+                sandbox="allow-same-origin"
                 srcDoc={codePreview}
                 style={{ width: previewWidth }}
               />
@@ -2057,6 +2381,94 @@ export function StudioApp() {
                   />
                 </ol>
                 {layerMessage && <p className={styles.panelHint} role="status">{layerMessage}</p>}
+              </section>
+            )}
+
+            {activePanel === "assets" && (
+              <section
+                aria-labelledby="assets-panel-title"
+                onDragEnter={(event) => {
+                  if (!Array.from(event.dataTransfer.types).includes("Files")) return;
+                  event.stopPropagation();
+                  setIsFileDrag(false);
+                }}
+                onDragOver={(event) => {
+                  if (!Array.from(event.dataTransfer.types).includes("Files")) return;
+                  event.preventDefault();
+                  event.stopPropagation();
+                  event.dataTransfer.dropEffect = "copy";
+                }}
+                onDrop={(event) => {
+                  const files = Array.from(event.dataTransfer.files);
+                  if (!files.length) return;
+                  event.preventDefault();
+                  event.stopPropagation();
+                  setIsFileDrag(false);
+                  void importImageFiles(files);
+                }}
+              >
+                <h3 id="assets-panel-title">Libreria immagini</h3>
+                <p className={styles.panelHint}>
+                  Risorse locali PNG, JPEG, WebP, GIF e SVG sanificati. Massimo 20 MB ciascuna e 200 per progetto. Trascina qui le immagini per aggiungerle.
+                </p>
+                <button
+                  className={styles.zipButton}
+                  type="button"
+                  disabled={isImportingAssets || imageAssets.length >= maxImageAssets}
+                  onClick={() => imageInputRef.current?.click()}
+                >
+                  {isImportingAssets ? "Elaborazione immagini…" : "Aggiungi immagini"}
+                </button>
+                {assetError && <p className={styles.panelHint} role="alert">{assetError}</p>}
+                {assetMessage && <p className={styles.panelHint} role="status">{assetMessage}</p>}
+                <p className={styles.panelHint}>{imageAssets.length} / {maxImageAssets} immagini</p>
+                {imageAssets.length === 0 ? (
+                  <p className={styles.panelHint}>La libreria è vuota. Aggiungi immagini per usarle nella pagina o nel codice importato.</p>
+                ) : (
+                  <ul className={styles.imageAssetList}>
+                    {imageAssets.map((asset) => {
+                      const isAssigned = Object.values(sectionImages).some(
+                        (image) => image?.assetId === asset.id,
+                      );
+                      const sizeInMb = (asset.content.byteLength / (1024 * 1024)).toFixed(1);
+                      return (
+                        <li key={asset.id}>
+                          <Image
+                            src={asset.previewUrl}
+                            alt=""
+                            width={52}
+                            height={52}
+                            unoptimized
+                          />
+                          <div className={styles.imageAssetDetails}>
+                            <strong title={asset.name}>{asset.name}</strong>
+                            <span>{sizeInMb} MB · {asset.mimeType}</span>
+                            <div>
+                              <button
+                                type="button"
+                                disabled={isImportingAssets}
+                                onClick={() => {
+                                  replacingImageIdRef.current = asset.id;
+                                  replaceImageInputRef.current?.click();
+                                }}
+                              >
+                                Sostituisci
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isAssigned || isImportingAssets}
+                                aria-label={`Rimuovi ${asset.name}`}
+                                onClick={() => removeImageAsset(asset.id)}
+                              >
+                                Rimuovi
+                              </button>
+                            </div>
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
               </section>
             )}
 
@@ -2259,6 +2671,50 @@ export function StudioApp() {
                       Sono accettati URL web, email, telefono e destinazioni locali; i link non vengono aperti nell&apos;anteprima.
                     </p>
                   </section>
+                )}
+                {selectedSectionIds.length > 0 && (
+                  <>
+                    <h4>Immagini delle sezioni selezionate</h4>
+                    {selectedSectionIds.map((sectionId) => {
+                      const label = sectionDefinitions[sectionId].label;
+                      const sectionImage = sectionImages[sectionId];
+                      return (
+                        <fieldset className={styles.sectionImageEditor} key={sectionId}>
+                          <legend>{label}</legend>
+                          <label>
+                            Testo alternativo
+                            <input
+                              className={styles.panelInput}
+                              type="text"
+                              aria-label={`Testo alternativo · ${label}`}
+                              value={sectionImage?.altText ?? ""}
+                              disabled={!sectionImage}
+                              onChange={(event) => updateSectionImageAlt(sectionId, event.target.value)}
+                            />
+                          </label>
+                          <label>
+                            Immagine
+                            <select
+                              className={styles.panelInput}
+                              aria-label={`Immagine · ${label}`}
+                              value={sectionImage?.assetId ?? ""}
+                              onChange={(event) => updateSectionImage(sectionId, event.target.value)}
+                            >
+                              <option value="">Nessuna immagine</option>
+                              {imageAssets.map((asset) => (
+                                <option key={asset.id} value={asset.id}>{asset.name}</option>
+                              ))}
+                            </select>
+                          </label>
+                          {sectionImage && !sectionImage.altText.trim() && (
+                            <p className={styles.panelHint} role="alert">
+                              Inserisci un testo alternativo prima di salvare o esportare il progetto.
+                            </p>
+                          )}
+                        </fieldset>
+                      );
+                    })}
+                  </>
                 )}
                 {canEditSelectedLayerStyles && (
                   <>

@@ -10,6 +10,7 @@ import {
   type LayerStyleId,
   type LayerTextStyles,
   type SectionId,
+  type SectionImages,
 } from "@/lib/studio-data";
 
 export type LayerNode = {
@@ -138,6 +139,15 @@ export function pruneSectionButtonLinks(
   for (const sectionId of sections) {
     const link = sectionButtonLinks[sectionId];
     if (link) retained[sectionId] = link;
+  }
+  return retained;
+}
+
+export function pruneSectionImages(sectionImages: SectionImages, sections: SectionId[]) {
+  const retained: SectionImages = {};
+  for (const sectionId of sections) {
+    const image = sectionImages[sectionId];
+    if (image) retained[sectionId] = image;
   }
   return retained;
 }

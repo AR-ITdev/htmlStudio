@@ -7,8 +7,9 @@ Estendere il workspace visuale con cronologia, modifica delle proprietà, gestio
 ## Decisioni approvate
 
 - Il progetto dell'editor si salva e si riapre esplicitamente come `.hstudio`: un archivio ZIP con manifest JSON e risorse, distinto dallo ZIP statico del sito.
-- Immagini supportate: PNG, JPEG, WebP e GIF; SVG solo dopo sanitizzazione.
-- Limiti `.hstudio`: 20 MiB per file compresso e estratto, 100 MiB per archivio e totale estratto, 1 MiB per manifest e 10.000 voci per archivio.
+- Immagini supportate: PNG, JPEG, WebP e GIF; SVG solo dopo sanitizzazione con DOMPurify.
+- Limiti `.hstudio`: 20 MiB per file compresso e estratto, 100 MiB per archivio e totale estratto, 1 MiB per manifest e 10.000 voci per archivio; massimo 200 immagini per progetto.
+- Preview e salvataggio restano locali; l'apertura non carica risorse esterne.
 - Nessun autosalvataggio nel browser, cloud o backend; i file restano locali.
 - L'anteprima non carica risorse esterne e continua a trattare i file importati come non attendibili.
 
@@ -24,7 +25,7 @@ Tracciare fino a 50 modifiche a contenuti, attività, sezioni, palette e spaziat
 
 Issue [#10 — Formato `.hstudio`](https://github.com/AR-ITdev/htmlStudio/issues/10).
 
-Implementata inizialmente nella versione 1; il formato corrente è v9, con migrazioni compatibili, validazione di percorsi e contenuti, limiti compressi/decompressi e rifiuto degli archivi non validi senza sostituire il progetto corrente. La v8 persiste i blocchi; la v9 aggiunge sfondi e collegamenti contestuali. Specifica e verifiche sono in `.specs/specs/editor-project-format.md`.
+Implementata inizialmente nella versione 1; il formato corrente è v10, con migrazioni compatibili, validazione di percorsi, contenuti e risorse binarie, limiti compressi/decompressi e rifiuto degli archivi non validi senza sostituire il progetto corrente. La v8 persiste i blocchi, la v9 aggiunge sfondi e collegamenti contestuali, la v10 aggiunge immagini locali. Specifica e verifiche sono in `.specs/specs/editor-project-format.md`.
 
 ### 3. Livelli responsive e modifica singola e bulk
 
@@ -32,7 +33,7 @@ Issue [#16 — Livelli responsive e modifica singola e bulk](https://github.com/
 
 Introdurre un modello gerarchico di elementi e un pannello livelli sincronizzato con la selezione sul canvas. Consentire modifica singola e multi-selezione; le modifiche bulk si applicano solo a proprietà visuali condivisibili e mostrano esplicitamente i valori misti. Il layout resta responsive, non basato su coordinate assolute. Dipende da #9 e #10 e fornisce la selezione per #11.
 
-Implementazione in corso: selezione multipla tra sezioni ed elementi, controlli bulk limitati alle proprietà condivise (colore e dimensione del testo per livelli compatibili; allineamento e spaziatura per sole sezioni), valori misti espliciti, visibilità, blocco ereditato ai discendenti, riordino accessibile, larghezza dell'anteprima regolabile, undo/redo ed export. Il formato `.hstudio` conserva lo stato e migra le versioni precedenti.
+Implementazione completata: selezione multipla tra sezioni ed elementi, controlli bulk limitati alle proprietà condivise (colore e dimensione del testo per livelli compatibili; allineamento e spaziatura per sole sezioni), valori misti espliciti, visibilità, blocco ereditato ai discendenti, riordino accessibile, larghezza dell'anteprima regolabile, undo/redo ed export. Il formato `.hstudio` conserva lo stato e migra le versioni precedenti.
 
 ### 4. Controlli visuali contestuali
 
@@ -47,6 +48,10 @@ Implementazione completata: controlli contestuali per URL sicuri e comportamento
 Issue [#12 — Immagini e risorse locali](https://github.com/AR-ITdev/htmlStudio/issues/12). Dipende dal formato #10 e si integra con i controlli visuali #11.
 
 Importare, sostituire e riutilizzare risorse locali; conservare file e riferimenti nel `.hstudio` e includerli nell'export statico. Validare formati, collisioni e dimensioni; sanitizzare SVG prima dell'uso.
+
+Piano dettagliato in [feature-immagini-risorse-locali.md](./feature-immagini-risorse-locali.md).
+
+Implementazione completata nel formato `.hstudio` v10: gestione locale della libreria, assegnazioni accessibili per sezione, drop di immagini, preview/export e sanitizzazione SVG. TypeScript, lint, build e suite E2E cross-browser sono verdi.
 
 ### 6. Sezioni e template riutilizzabili
 
@@ -71,10 +76,9 @@ Le issue #11 e #13 possono essere rivalutate come lavoro parallelo dopo #10 e #1
 
 ## Decisioni tecniche da chiudere
 
-- Politica e test di sanitizzazione SVG, inclusi script, handler e riferimenti esterni.
-- Modello degli elementi e regole responsive; proprietà ammesse nel bulk e rappresentazione dei valori misti.
+- Verificare il picco di memoria nell'apertura e nell'export di un progetto al limite di 100 MiB.
 - Modalità di creazione, aggiornamento e riuso dei template personalizzati.
 
 ## Stato
 
-Roadmap approvata dall'utente il 2026-12-01; #9 implementata nel PR #15; #10 implementata nella versione 1; fase #16 aggiunta per livelli responsive e modifica singola/bulk.
+Roadmap approvata dall'utente il 2026-12-01; #9 implementata nel PR #15; #10, #11 e #16 completate localmente; #12 in integrazione sul branch corrente. Limiti, massimo di 200 immagini e uso di DOMPurify per #12 approvati il 2026-12-01.

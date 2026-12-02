@@ -81,6 +81,16 @@ export type LayerStyleId =
   | "element:brand"
   | `element:${SectionId}:${ContentKey}`;
 export type LayerTextStyles = Partial<Record<LayerStyleId, LayerTextStyle>>;
+export type ImageMimeType = "image/png" | "image/jpeg" | "image/webp" | "image/gif" | "image/svg+xml";
+export type ProjectImageAsset = {
+  id: string;
+  name: string;
+  mimeType: ImageMimeType;
+  content: Uint8Array;
+};
+export type PreviewImageAsset = ProjectImageAsset & { previewUrl: string };
+export type SectionImage = { assetId: string; altText: string };
+export type SectionImages = Partial<Record<SectionId, SectionImage>>;
 export type Theme = "navy" | "olive" | "plum";
 export type Layout = "spacious" | "compact";
 export type Device = "desktop" | "tablet" | "phone";
@@ -96,6 +106,7 @@ export type VisualEditorState = {
   sectionSpacings: SectionSpacingOverrides;
   sectionFieldOrders: SectionFieldOrders;
   layerTextStyles: LayerTextStyles;
+  sectionImages: SectionImages;
   content: ProjectContent;
   theme: Theme;
   layout: Layout;
@@ -116,6 +127,31 @@ export const fieldLabels: Record<ContentKey, string> = {
   body: "Testo",
   button: "Testo del pulsante",
 };
+
+export function isSafeLinkTarget(value: string) {
+  const target = value.trim();
+  if (!target || /[\u0000-\u001f\u007f]/.test(target)) return false;
+  if (target.startsWith("#")) return true;
+
+  const scheme = /^([a-z][a-z\d+.-]*):/i.exec(target)?.[1]?.toLocaleLowerCase("en");
+  if (scheme === "http" || scheme === "https") {
+    try {
+      const url = new URL(target);
+      return url.protocol === `${scheme}:` && Boolean(url.hostname) && !url.username && !url.password;
+    } catch {
+      return false;
+    }
+  }
+  if (scheme === "mailto") return target.slice("mailto:".length).trim().length > 0;
+  if (scheme === "tel") return /[0-9]/.test(target.slice("tel:".length));
+  if (scheme) return false;
+
+  try {
+    return new URL(target, "https://landing-builder.invalid").origin === "https://landing-builder.invalid";
+  } catch {
+    return false;
+  }
+}
 
 export const fieldHints: Record<string, Partial<Record<ContentKey, string>>> = {
   hero: {

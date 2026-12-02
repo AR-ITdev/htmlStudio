@@ -100,6 +100,7 @@
 .modeButtons button:focus-visible,
 .linkActions button:focus-visible,
 .linkField:focus-visible,
+.formSubmit:focus-visible,
 .addSectionGrid button:focus-visible,
 .themeOptions button:focus-visible,
 .layerTreeButton:focus-visible,
@@ -291,6 +292,34 @@
   font-size: 11px;
 }
 
+.buttonLinkForm {
+  display: grid;
+  gap: 7px;
+  margin-top: 17px;
+}
+
+.buttonLinkForm h4 {
+  margin-top: 0;
+}
+
+.buttonLinkForm label {
+  display: grid;
+  gap: 6px;
+  color: #d1d2cf;
+  font-size: 10px;
+}
+
+.buttonLinkForm .panelHint,
+.formError {
+  margin: 0;
+}
+
+.formError {
+  color: #ffb5a8;
+  font-size: 10px;
+  line-height: 1.5;
+}
+
 .previewBrand {
   color: var(--element-text-color, var(--preview-ink));
   font-family: Georgia, serif;
@@ -311,6 +340,16 @@
   border: 1px solid rgb(36 70 91 / 12%);
   background: rgb(255 255 255 / 62%);
   transition: opacity .14s ease, outline-color .14s ease;
+}
+
+.previewSectionImage {
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: 340px;
+  margin-top: 12px;
+  object-fit: cover;
 }
 
 .previewPage[data-layout="compact"] .previewSection {
@@ -429,6 +468,59 @@
 
 .previewHero p {
   color: var(--element-text-color, var(--section-text-color, #d4dbe0));
+}
+
+.previewSection[data-section-background="paper"],
+.previewSection[data-section-background="white"] {
+  color: #263d4a;
+  background: var(--preview-paper);
+}
+
+.previewSection[data-section-background="white"] {
+  background: #fff;
+}
+
+.previewSection[data-section-background="accent"] {
+  color: var(--preview-ink);
+  background: var(--preview-accent);
+}
+
+.previewSection[data-section-background="ink"] {
+  color: #fff;
+  background: var(--preview-ink);
+}
+
+.previewSection[data-section-background="paper"] .sectionKicker,
+.previewSection[data-section-background="white"] .sectionKicker,
+.previewSection[data-section-background="accent"] .sectionKicker,
+.previewSection[data-section-background="accent"] h2,
+.previewSection[data-section-background="accent"] p {
+  color: var(--preview-ink);
+}
+
+.previewSection[data-section-background="ink"] .sectionKicker {
+  color: var(--preview-accent);
+}
+
+.previewSection[data-section-background="ink"] h2,
+.previewSection[data-section-background="ink"] p {
+  color: #fff;
+}
+
+.previewPage .previewSection[data-section-spacing="compact"] {
+  padding: 16px;
+}
+
+.previewPage .previewHero[data-section-spacing="compact"] {
+  padding: 20px;
+}
+
+.previewPage .previewSection[data-section-spacing="spacious"] {
+  padding: 40px;
+}
+
+.previewPage .previewHero[data-section-spacing="spacious"] {
+  padding: 48px;
 }
 
 .previewButton {
@@ -655,6 +747,95 @@
   font-size: 11px;
 }
 
+.sectionImageEditor {
+  display: grid;
+  gap: 9px;
+  margin: 10px 0;
+  padding: 10px;
+  border: 1px solid #383b42;
+}
+
+.sectionImageEditor legend {
+  padding: 0 4px;
+  color: #d7d8d3;
+  font-size: 9px;
+}
+
+.sectionImageEditor label {
+  display: grid;
+  gap: 5px;
+  color: #b7bbc0;
+  font-size: 9px;
+}
+
+.imageAssetList {
+  display: grid;
+  gap: 8px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.imageAssetList li {
+  display: flex;
+  min-width: 0;
+  gap: 9px;
+  padding: 8px;
+  border: 1px solid #34373d;
+  background: #1b1d22;
+}
+
+.imageAssetList > li > img {
+  width: 52px;
+  height: 52px;
+  flex: 0 0 auto;
+  object-fit: cover;
+  background: #101216;
+}
+
+.imageAssetDetails {
+  display: grid;
+  min-width: 0;
+  flex: 1;
+  gap: 4px;
+}
+
+.imageAssetDetails strong {
+  overflow: hidden;
+  color: #e0e0dc;
+  font-size: 9px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.imageAssetDetails span {
+  color: #9ba0a7;
+  font-size: 8px;
+  overflow-wrap: anywhere;
+}
+
+.imageAssetDetails > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.imageAssetDetails button {
+  min-height: 27px;
+  padding: 4px 7px;
+  border: 1px solid #5b523a;
+  border-radius: 4px;
+  color: #f0e2b9;
+  background: #28261f;
+  font-size: 8px;
+  cursor: pointer;
+}
+
+.imageAssetDetails button:disabled {
+  cursor: not-allowed;
+  opacity: .55;
+}
+
 .activityList {
   display: grid;
   gap: 5px;
@@ -752,7 +933,9 @@
 .addSectionGrid button,
 .codeAssetActions button,
 .returnVisualButton,
-.inheritStyleButton {
+.inheritStyleButton,
+.inheritAlignmentButton,
+.formSubmit {
   min-height: 36px;
   padding: 7px 9px;
   border: 1px solid #3b3e45;
@@ -767,6 +950,7 @@
 .modeButtons button:hover,
 .modeButtons button[aria-pressed="true"],
 .linkActions button:hover:not(:disabled),
+.formSubmit:hover,
 .themeOptions button:hover,
 .themeOptions button[aria-pressed="true"] {
   border-color: #ac9148;
@@ -1303,6 +1487,22 @@
   .previewPage[data-device="phone"] {
     min-height: 520px;
   }
+}
+
+.previewPage[data-device="phone"] .previewSection[data-section-spacing="compact"] {
+  padding: 12px;
+}
+
+.previewPage[data-device="phone"] .previewHero[data-section-spacing="compact"] {
+  padding: 16px;
+}
+
+.previewPage[data-device="phone"] .previewSection[data-section-spacing="spacious"] {
+  padding: 24px;
+}
+
+.previewPage[data-device="phone"] .previewHero[data-section-spacing="spacious"] {
+  padding: 32px;
 }
 
 @media (prefers-reduced-motion: reduce) {
