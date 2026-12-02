@@ -73,6 +73,8 @@ Il workspace visuale permette di esportare il sito come HTML/CSS/JavaScript e ZI
 5. I limiti sono 20 MiB per file sia compresso sia estratto, 100 MiB per archivio e totale estratto, 1 MiB per il manifest e 10.000 voci per archivio; sono ammesse al massimo 200 immagini per progetto.
 6. La decodifica ZIP e la preview restano locali; la preview usa URL Blob per le immagini e non carica risorse esterne.
 7. La preview continua a trattare gli input importati come non attendibili. Il picco di memoria su un progetto al limite non è ancora stato misurato.
+8. I template personali di pagina e di gruppi di sezioni sono conservati nel manifest `.hstudio` v11 e possono riferirsi alle immagini già incluse nello stesso progetto.
+9. Il manifest v11 conserva la descrizione SEO. Le verifiche SEO e accessibilità sono eseguite localmente sul documento e sull'anteprima isolata; gli esiti, inclusi gli alt mancanti, non impediscono di salvare o esportare il progetto.
 
 ## Alternative considerate
 
@@ -84,7 +86,9 @@ Il workspace visuale permette di esportare il sito come HTML/CSS/JavaScript e ZI
 ## Conseguenze
 
 - La issue #10 definisce manifest, versione, percorsi interni, limiti e validazione del pacchetto; la issue #12 estende il formato per conservare gli asset locali.
+- Le issue #13 e #14 estendono il formato corrente alla versione 11 per conservare template personali e descrizione SEO; le versioni v1–v10 restano apribili tramite migrazioni.
 - La gestione degli asset applica i limiti approvati e include test per input corrotti, collisioni, riferimenti esterni e SVG non sicuri.
+- I template sono inclusi solo nel progetto `.hstudio`; l'inserimento conserva le sezioni esistenti, mentre la sostituzione richiede conferma.
 - DOMPurify è usato lato client per sanitizzare SVG; le immagini locali usano URL Blob e le risorse esterne continuano a non essere caricate nella preview.
 - Lo ZIP statico di esportazione e il pacchetto `.hstudio` restano flussi distinti.
 - Le funzioni approvate sono suddivise nella roadmap in `.specs/plans/feature-editor-enhancements-roadmap.md`.

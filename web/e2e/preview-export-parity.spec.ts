@@ -216,7 +216,7 @@ test("preserves individual text styles in the static export", async ({ page, con
   const exportedPage = await context.newPage();
   const setExportedFiles = await installStaticExportRoute(exportedPage);
   setExportedFiles(exportedFiles);
-  const selector = '[data-section-id="hero"] h2 [data-layer-id="element:hero:title"]';
+  const selector = '[data-section-id="hero"] h1 [data-layer-id="element:hero:title"]';
 
   try {
     const canvasWidth = await page.locator("[data-layout][data-device]")

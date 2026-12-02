@@ -33,7 +33,7 @@ Tracciare fino a 50 modifiche a contenuti, attività, sezioni, palette e spaziat
 
 Issue [#10 — Formato `.hstudio`](https://github.com/AR-ITdev/htmlStudio/issues/10).
 
-Implementata inizialmente nella versione 1; il formato corrente è v10, con migrazioni compatibili, validazione di percorsi, contenuti e risorse binarie, limiti compressi/decompressi e rifiuto degli archivi non validi senza sostituire il progetto corrente. La v8 persiste i blocchi, la v9 aggiunge sfondi e collegamenti contestuali, la v10 aggiunge immagini locali. Specifica e verifiche sono in `.specs/specs/editor-project-format.md`.
+Implementata inizialmente nella versione 1; il formato corrente è v11, con migrazioni compatibili, validazione di percorsi, contenuti e risorse binarie, limiti compressi/decompressi e rifiuto degli archivi non validi senza sostituire il progetto corrente. La v8 persiste i blocchi, la v9 aggiunge sfondi e collegamenti contestuali, la v10 aggiunge immagini locali, la v11 template personali e descrizione SEO. Specifica e verifiche sono in `.specs/specs/editor-project-format.md`.
 
 ### 3. Livelli responsive e modifica singola e bulk
 
@@ -69,7 +69,7 @@ Issue [#13 — Libreria di sezioni e template](https://github.com/AR-ITdev/htmlS
 
 Offrire preset di sezioni e pagina, ricerca e anteprima; consentire il riuso dei template personalizzati nel progetto locale. I preset non devono sostituire contenuti con dati dimostrativi inventati.
 
-I componenti pronti devono essere composti da elementi modificabili singolarmente. L'avvio guidato deve rimanere facoltativo e le azioni principali non devono dipendere esclusivamente dal tasto destro.
+Implementata nella branch `issue-13-14-stack`: preset con ricerca e anteprima, template personali di pagina o sezioni selezionate salvati in `.hstudio` v11, con migrazione v1–v10 e applicazione compatibile con Annulla/Ripristina. I template conservano stili, ordine, link e immagini referenziate. I componenti restano modificabili singolarmente; l'avvio guidato è facoltativo.
 
 ### 7. Verifiche prima dell'export
 
@@ -77,20 +77,22 @@ Issue [#14 — Verifiche SEO e accessibilità](https://github.com/AR-ITdev/htmlS
 
 Mostrare avvisi azionabili su metadata, gerarchia dei titoli, link, testi alternativi, contrasto e risorse mancanti. Gli avvisi non bloccano l'export e l'analisi resta locale.
 
+Implementata nella branch `issue-13-14-stack`: pannello di verifica SEO/accessibilità, navigazione ai controlli, descrizione persistita in `.hstudio` v11 e analisi non bloccante anche per immagini senza alt. Il titolo hero è un H1 nell'anteprima e nell'export; WCAG 2.2 AA per il contrasto.
+
 ## Sequenza consigliata
 
-1. Completati #9, #10, #11, #12 e #16.
-2. Completare e verificare la fedeltà anteprima/export #17 su questa base.
-3. Proseguire con #13 e completare #14 quando i controlli sugli asset sono disponibili.
+1. Completati #9 e #10.
+2. Completato #16 con il modello a livelli e la selezione multipla.
+3. Completate #11 e #12 nell'ordine concordato.
+4. Completata la fedeltà anteprima/export #17; integrare e verificare #13 e #14 senza regressioni.
 
 Le issue #11 e #13 possono essere rivalutate come lavoro parallelo dopo #10 e #16 se le rispettive dipendenze non cambiano.
 
 ## Decisioni tecniche da chiudere
 
 - Verificare il picco di memoria nell'apertura e nell'export di un progetto al limite di 100 MiB.
-- Modalità di creazione, aggiornamento e riuso dei template personalizzati.
 - Eventuali moduli di contatto con invio effettivo richiedono un servizio separato e una decisione esplicita: lo ZIP statico da solo non invia messaggi.
 
 ## Stato
 
-Roadmap approvata dall'utente il 2026-12-01; #9 implementata nel PR #15; #10, #11, #12 e #16 completate localmente. Limiti, massimo di 200 immagini e uso di DOMPurify per #12 approvati il 2026-12-01.
+Roadmap approvata dall'utente il 2026-12-01; #9 implementata nel PR #15; #10, #11, #12 e #16 completate localmente; #17 in PR #28. #13 e #14 sono implementate nella branch `issue-13-14-stack`, basata su `issue-17-stack`; lint, build, TypeScript ed E2E cross-browser (222 passati, 6 skip previsti) sono verdi. Le modifiche non sono state integrate in `main`. Limiti, massimo di 200 immagini e uso di DOMPurify per #12 approvati il 2026-12-01.

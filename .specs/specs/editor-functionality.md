@@ -101,12 +101,16 @@ Le funzioni seguenti sono approvate e tracciate nella roadmap:
 - fedeltà completa tra anteprima ed export mediante regole di rendering condivise e verifica a larghezze differenti;
 - salvataggio e apertura espliciti del progetto editor in formato `.hstudio`;
 - libreria di immagini e risorse locali (implementata in #12);
-- sezioni e template riutilizzabili;
-- verifiche SEO e accessibilità non bloccanti prima dell'esportazione.
+- sezioni e template riutilizzabili (implementati in #13; i template personali sono salvati nel progetto `.hstudio`);
+- verifiche SEO e accessibilità non bloccanti prima dell'esportazione (implementate in #14).
 
 Il pacchetto `.hstudio` è un archivio ZIP locale con manifest JSON e risorse, distinto dallo ZIP statico del sito. Sono supportati PNG, JPEG, WebP e GIF; gli SVG sono sanitizzati con DOMPurify prima dell'uso. I limiti sono 20 MiB per file sia compresso sia estratto, 100 MiB per archivio e totale estratto, 1 MiB per manifest e 10.000 voci per archivio; il progetto consente al massimo 200 immagini. La preview usa URL Blob locali; l'iframe sandboxed non abilita script e la CSP blocca richieste esterne. Il picco di memoria al limite massimo non è ancora stato misurato. Non sono introdotti autosalvataggio nel browser, cloud o backend. Struttura e validazione del manifest sono descritte nella specifica [editor-project-format.md](editor-project-format.md).
 
-Fino al completamento delle relative issue, i limiti e i criteri di accettazione descritti sopra restano quelli della versione corrente. La roadmap è in [feature-editor-enhancements-roadmap.md](../plans/feature-editor-enhancements-roadmap.md); la decisione sul formato è registrata in [ADR-002](../../ADR.md#adr-002--file-progetto-locale-hstudio).
+Il manifest `.hstudio` v11 conserva template personali per pagina intera o gruppi di sezioni selezionate; la ricerca e l'anteprima della libreria sono locali. I preset non aggiungono contenuti dimostrativi, l'inserimento non sovrascrive sezioni esistenti e la sostituzione richiede conferma. I progetti v1–v10 si aprono con la libreria personale vuota.
+
+Il manifest v11 conserva la descrizione SEO; i progetti v1–v10 vengono migrati con descrizione vuota. La verifica pre-export analizza nel browser titolo, descrizione, gerarchia dei titoli, nomi accessibili, testi alternativi, contrasto WCAG 2.2 AA e risorse mancanti. Gli esiti sono navigabili, non bloccano né l'export statico né il salvataggio `.hstudio` e non inviano il progetto a servizi esterni.
+
+Limiti e criteri di accettazione descritti sopra definiscono il perimetro corrente. La roadmap è in [feature-editor-enhancements-roadmap.md](../plans/feature-editor-enhancements-roadmap.md); la decisione sul formato è registrata in [ADR-002](../../ADR.md#adr-002--file-progetto-locale-hstudio).
 
 Le proposte aggiuntive per un secondo passo e le relative verifiche, ancora da confermare, sono documentate in [editor-second-step.md](./editor-second-step.md).
 
