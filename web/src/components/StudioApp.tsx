@@ -88,6 +88,7 @@ import {
 import styles from "./StudioApp.module.css";
 
 type Panel = "activity" | "structure" | "appearance" | "layers" | "assets" | "code" | "export";
+type GuidedPathStepId = "activity" | "structure" | "content" | "appearance" | "preview" | "export";
 type EditorHistoryState = {
   past: VisualEditorState[];
   present: VisualEditorState;
@@ -306,6 +307,74 @@ function createImagePreviews(images: ProjectImageAsset[]): PreviewImageAsset[] {
     previews.forEach((image) => URL.revokeObjectURL(image.previewUrl));
     throw error;
   }
+}
+
+const guidedPathSteps: {
+  id: GuidedPathStepId;
+  title: string;
+  compactTitle: string;
+  description: string;
+}[] = [
+  {
+    id: "activity",
+    title: "Scegli attività",
+    compactTitle: "Attività",
+    description: "Un punto di partenza, non un vincolo.",
+  },
+  {
+    id: "structure",
+    title: "Imposta la struttura",
+    compactTitle: "Struttura",
+    description: "Scegli, aggiungi e riordina le sezioni.",
+  },
+  {
+    id: "content",
+    title: "Modifica i contenuti",
+    compactTitle: "Contenuti",
+    description: "Seleziona un testo nella pagina e scrivi.",
+  },
+  {
+    id: "appearance",
+    title: "Personalizza l'aspetto",
+    compactTitle: "Aspetto",
+    description: "Palette, spazi e allineamenti.",
+  },
+  {
+    id: "preview",
+    title: "Verifica l'anteprima",
+    compactTitle: "Anteprima",
+    description: "Prova il telefono e gli altri formati.",
+  },
+  {
+    id: "export",
+    title: "Salva o esporta",
+    compactTitle: "Salva / esporta",
+    description: "Progetto .hstudio o sito statico ZIP.",
+  },
+];
+
+function GuidedPathSteps({
+  compact = false,
+  onSelectStep,
+}: {
+  compact?: boolean;
+  onSelectStep: (stepId: GuidedPathStepId) => void;
+}) {
+  return (
+    <ol className={compact ? styles.guidedPathPanelSteps : styles.guidedPathSteps}>
+      {guidedPathSteps.map((step, index) => (
+        <li key={step.id}>
+          <button type="button" aria-label={`${index + 1}. ${step.title}`} onClick={() => onSelectStep(step.id)}>
+            <span className={styles.guidedPathNumber}>{index + 1}</span>
+            <span className={styles.guidedPathStepCopy}>
+              <strong>{compact ? step.compactTitle : step.title}</strong>
+              {!compact && <small>{step.description}</small>}
+            </span>
+          </button>
+        </li>
+      ))}
+    </ol>
+  );
 }
 
 function Icon({ name }: { name: IconName }) {
@@ -578,7 +647,8 @@ function InlineText({
   function commit(event: FocusEvent<HTMLElement>) {
     if (locked) return;
     const text = event.currentTarget.innerText.replace(/\r\n/g, "\n").trimEnd();
-    onCommit(text === placeholder ? "" : text);
+    const nextValue = text === placeholder ? "" : text;
+    if (nextValue !== value) onCommit(nextValue);
   }
 
   function handleKeyDown(event: KeyboardEvent<HTMLElement>) {
@@ -629,7 +699,10 @@ function InlineText({
     },
     onMouseDown: handleMouseDown,
     onClick: (event: MouseEvent<HTMLElement>) => {
-      if (link) event.preventDefault();
+      if (link) {
+        event.preventDefault();
+        return;
+      }
       if (!locked) {
         selectPlaceholder(event.currentTarget);
         onSelect?.();
@@ -885,6 +958,15 @@ export function StudioApp() {
     [codeMode, content, draftCode, hiddenLayerIds, imageAssets, layerTextStyles, layout, sectionAlignments, sectionBackgrounds, sectionButtonLinks, sectionFieldOrders, sectionImages, sectionSpacings, sections, selectedActivity?.label, theme],
   );
   const previewWidth = `min(100%, ${previewWidthPx}px)`;
+  const missingContentCount =
+    (content.brand.trim() ? 0 : 1) +
+    sections.reduce(
+      (count, sectionId) =>
+        count + sectionDefinitions[sectionId].fields.filter(
+          (field) => !content.sections[sectionId]?.[field]?.trim(),
+        ).length,
+      0,
+    );
 
   const markUnsaved = useCallback(() => {
     setHasUnsavedChanges(true);
@@ -1058,7 +1140,7 @@ export function StudioApp() {
 
   function updateSectionContent(sectionId: SectionId, key: ContentKey, value: string) {
     if (effectiveLockedLayerIds.has(`element:${sectionId}:${key}`)) return;
-    if (content.sections[sectionId]?.[key] === value) return;
+    if ((content.sections[sectionId]?.[key] ?? "") === value) return;
     commitVisualChange({
       ...visualHistory.present,
       content: {
@@ -1308,6 +1390,44 @@ export function StudioApp() {
     return lockedLayerIds.some(
       (id) => id === `section:${sectionId}` || id.startsWith(`element:${sectionId}:`),
     );
+  }
+
+  function focusFirstContentField() {
+    setActivePanel(null);
+    window.requestAnimationFrame(() => {
+      const field = document.querySelector<HTMLElement>(
+        'main[aria-label="Workspace visuale"] [role="textbox"]:not([aria-readonly="true"])',
+      );
+      if (!field) {
+        setActivePanel("structure");
+        return;
+      }
+      field.focus();
+      field.scrollIntoView({ block: "center" });
+    });
+  }
+
+  function handleGuidedPathStep(stepId: GuidedPathStepId) {
+    switch (stepId) {
+      case "activity":
+        setActivePanel("activity");
+        return;
+      case "structure":
+        setActivePanel("structure");
+        return;
+      case "content":
+        focusFirstContentField();
+        return;
+      case "appearance":
+        setActivePanel("appearance");
+        return;
+      case "preview":
+        setActivePanel(null);
+        setDevice("phone");
+        return;
+      case "export":
+        setActivePanel("export");
+    }
   }
 
   function changeStartMode(mode: StartMode) {
@@ -2277,6 +2397,17 @@ export function StudioApp() {
         </nav>
 
         <main className={styles.workspaceMain} aria-label="Workspace visuale">
+          {!codeMode && !activePanel && (
+            <section className={styles.guidedPath} aria-labelledby="guided-path-title">
+              <div className={styles.guidedPathHeader}>
+                <h2 id="guided-path-title">Percorso consigliato</h2>
+                <p>Puoi seguire i passaggi in ordine o spostarti liberamente. Non serve scrivere codice.</p>
+              </div>
+              <nav aria-label="Passaggi del percorso consigliato">
+                <GuidedPathSteps onSelectStep={handleGuidedPathStep} />
+              </nav>
+            </section>
+          )}
           <div className={styles.canvasToolbar}>
             <div>
               <span className={styles.canvasKicker}>{selectedActivity?.label ?? "Landing page"}</span>
@@ -2326,6 +2457,12 @@ export function StudioApp() {
             <h2>{panelTitles[activePanel]}</h2>
             <IconButton name="close" label="Chiudi pannello" onClick={() => setActivePanel(null)} />
           </div>
+          {!codeMode && (
+            <nav className={styles.guidedPathPanel} aria-label="Passaggi del percorso consigliato">
+              <p>Vai a un altro passaggio</p>
+              <GuidedPathSteps compact onSelectStep={handleGuidedPathStep} />
+            </nav>
+          )}
           <div className={styles.panelContent}>
             {activePanel === "activity" && (
               <section aria-labelledby="activity-panel-title">
@@ -2895,6 +3032,13 @@ export function StudioApp() {
               <section aria-labelledby="export-panel-title">
                 <h3 id="export-panel-title">Salva ed esporta</h3>
                 <p className={styles.panelHint}>Il progetto modificabile .hstudio e il sito statico ZIP sono file distinti, preparati nel browser.</p>
+                {!codeMode && (missingContentCount > 0 || sections.length === 0) && (
+                  <p className={styles.panelHint} role="status">
+                    {sections.length === 0
+                      ? "La pagina non contiene sezioni: il sito esportato mostrerà un messaggio provvisorio."
+                      : `${missingContentCount} ${missingContentCount === 1 ? "contenuto non è stato compilato" : "contenuti non sono stati compilati"}: il sito esportato mostrerà testi provvisori.`}
+                  </p>
+                )}
                 <button
                   className={styles.zipButton}
                   type="button"
