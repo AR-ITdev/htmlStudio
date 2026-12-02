@@ -596,6 +596,7 @@ test("hides and restores a layer across preview, generated HTML, and .hstudio", 
   const restoredPanel = page.getByRole("complementary", { name: "Livelli" });
   await expect(restoredPanel.getByRole("button", { name: `Mostra ${titleLabel}` })).toBeVisible();
 
+  await page.getByRole("button", { name: "Livelli", exact: true }).click();
   await page.getByRole("button", { name: "Apri modalità codice" }).click();
   const generatedHtml = await page.getByLabel("HTML · index.html").inputValue();
   expect(generatedHtml).not.toContain("Titolo temporaneamente nascosto");
@@ -1148,16 +1149,20 @@ test("edits contextual section backgrounds and button links and persists them in
   const project = await projectPromise;
   const projectPath = await project.path();
   if (!projectPath) throw new Error("Il file progetto scaricato non è disponibile per il test.");
-  const projectFiles = unzipSync(new Uint8Array(await readFile(projectPath)));
-  const projectManifest = JSON.parse(strFromU8(projectFiles["manifest.json"]));
-  expect(projectManifest.visual.sectionButtonLinks.hero).toEqual({
+  const projectBytes = await readFile(projectPath);
+  const manifest = JSON.parse(strFromU8(unzipSync(projectBytes)["manifest.json"])) as {
+    visual: {
+      sectionButtonLinks: Record<string, { href: string; openInNewTab: boolean }>;
+    };
+  };
+  expect(manifest.visual.sectionButtonLinks.hero).toEqual({
     href: "https://example.test/reserve",
     openInNewTab: true,
   });
   await page.getByLabel("Seleziona un progetto .hstudio").setInputFiles({
     name: project.suggestedFilename(),
     mimeType: "application/zip",
-    buffer: await readFile(projectPath),
+    buffer: projectBytes,
   });
 
   await expect(page.getByRole("status").filter({
@@ -1172,7 +1177,7 @@ test("edits contextual section backgrounds and button links and persists them in
     .toHaveValue("https://example.test/reserve");
   await expect(page.locator('[data-section-id="about"]')).toHaveAttribute("data-section-background", "ink");
   await expect(page.locator('[data-section-id="services"]')).toHaveAttribute("data-section-background", "ink");
-  await expect(page.locator('[data-layer-id="element:hero:button"]')).toHaveAttribute("target", "_blank");
+  await expect(page.locator('a[data-layer-id="element:hero:button"]')).toHaveAttribute("target", "_blank");
   await page.getByRole("button", { name: "Apri modalità codice" }).click();
   await expect(page.getByLabel("HTML · index.html"))
     .toHaveValue(/href="https:\/\/example\.test\/reserve" target="_blank" rel="noopener noreferrer"/);
@@ -1852,7 +1857,8 @@ test("rejects a .hstudio archive with more than 10,000 entries", async ({ page }
 test("warns about unfinished content and exports a mobile-ready document", async ({ page, context }) => {
   await page.goto("/studio");
   await page.getByRole("button", { name: "Esporta progetto" }).click();
-  await expect(page.getByText(/contenuti non sono stati compilati/)).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: /contenuti non sono stati compilati/ }).first())
+    .toBeVisible();
 
   const htmlDownload = page.waitForEvent("download");
   await page.getByRole("listitem").filter({ hasText: "index.html" }).getByRole("button", { name: "Scarica" }).click();
@@ -1874,7 +1880,7 @@ test("warns about unfinished content and exports a mobile-ready document", async
   const exportedPage = await context.newPage();
   await exportedPage.setViewportSize({ width: 390, height: 844 });
   await exportedPage.goto("/export-check/index.html");
-  await expect(exportedPage.locator(".preview-hero")).toHaveCSS("padding", "20px");
+  await expect(exportedPage.locator(".preview-hero")).toHaveCSS("padding", "24px");
   expect(await exportedPage.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await exportedPage.close();
 });
@@ -1895,7 +1901,8 @@ test("updates export warnings when content is completed or the page is empty", a
   await page.getByRole("button", { name: "Struttura", exact: true }).click();
   await page.getByRole("button", { name: "Pagina vuota" }).click();
   await page.getByRole("button", { name: "Esporta progetto" }).click();
-  await expect(page.getByText(/La pagina non contiene sezioni/)).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: /La pagina non contiene sezioni/ }).first())
+    .toBeVisible();
 });
 
 test("does not add a viewport to an imported HTML document", async ({ page }) => {

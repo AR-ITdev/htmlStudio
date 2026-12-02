@@ -1,4 +1,6 @@
 import {
+  activityHints,
+  fieldHints,
   sectionDefinitions,
   type EditableCode,
   type ContentKey,
@@ -38,6 +40,10 @@ type PreviewInput = {
   sections: SectionId[];
   theme: Theme;
 };
+
+function isActivityHintKey(value: string): value is keyof typeof activityHints {
+  return Object.prototype.hasOwnProperty.call(activityHints, value);
+}
 
 const previewCsp =
   "default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src blob:; font-src 'none'; connect-src 'none'; media-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'";
@@ -149,11 +155,12 @@ function createPageMarkup({
   theme,
 }: PreviewInput) {
   const colors = themeColors[theme];
-  const brand = content.brand.trim() || "Il nome della tua attività";
+  const savedBrand = content.brand.trim();
+  const brand = savedBrand || "Il nome della tua attività";
   const hidden = new Set(hiddenLayerIds);
   const brandMarkup = hidden.has("element:brand")
     ? ""
-    : `<strong data-layer-id="element:brand">${escapeHtml(brand)}</strong>`;
+    : `<strong data-layer-id="element:brand"${savedBrand ? "" : ' data-placeholder="true"'}>${escapeHtml(brand)}</strong>`;
   const sectionMarkup = sections
     .filter((sectionId) => !hidden.has(`section:${sectionId}`))
     .map((sectionId) => {
@@ -161,28 +168,41 @@ function createPageMarkup({
       const values = content.sections[sectionId] ?? {};
       const isHero = sectionId === "hero";
       const title = values.title?.trim() || (isHero ? "Il titolo della tua landing page" : "Titolo della sezione");
-      const body = values.body?.trim() || "Aggiungi qui le informazioni che vuoi condividere.";
-      const button = values.button?.trim() || "Il tuo pulsante";
+      const hints = isActivityHintKey(activity) ? activityHints[activity]?.[sectionId] : undefined;
+      const body =
+        values.body?.trim() ||
+        hints?.body ||
+        fieldHints[sectionId]?.body ||
+        fieldHints.default?.body ||
+        "Aggiungi qui le informazioni che vuoi condividere.";
+      const button =
+        values.button?.trim() ||
+        hints?.button ||
+        fieldHints[sectionId]?.button ||
+        fieldHints.default?.button ||
+        "Il tuo pulsante";
       const className = isHero ? "preview-section preview-hero" : "preview-section";
       const kicker = isHero ? activity || "La tua attività" : definition.label;
-      const titleClass = values.title?.trim() ? "" : "preview-placeholder";
-      const bodyClass = values.body?.trim() ? "" : "preview-placeholder";
       const sectionImage = sectionImages[sectionId];
       const imageAsset = sectionImage
         ? imageAssets.find((asset) => asset.id === sectionImage.assetId)
         : undefined;
+      const titlePlaceholder = values.title?.trim() ? "" : ' data-placeholder="true"';
+      const bodyPlaceholder = values.body?.trim() ? "" : ' data-placeholder="true"';
+      const buttonPlaceholder = values.button?.trim() ? "" : ' data-placeholder="true"';
+      const buttonPlaceholderClass = values.button?.trim() ? "" : "preview-placeholder";
       const titleMarkup = hidden.has(`element:${sectionId}:title`)
         ? ""
-        : `<h2 class="${titleClass}" data-layer-id="element:${sectionId}:title">${escapeHtml(title)}</h2>`;
+        : `<h2><span data-layer-id="element:${sectionId}:title"${titlePlaceholder}>${escapeHtml(title)}</span></h2>`;
       const bodyMarkup =
         definition.fields.includes("body") && !hidden.has(`element:${sectionId}:body`)
-          ? `<p class="${bodyClass}" data-layer-id="element:${sectionId}:body">${escapeHtml(body)}</p>`
+          ? `<p><span data-layer-id="element:${sectionId}:body"${bodyPlaceholder}>${escapeHtml(body)}</span></p>`
           : "";
       const buttonMarkup =
         definition.fields.some((field) => field === "button") && !hidden.has(`element:${sectionId}:button`)
           ? sectionButtonLinks[sectionId]
-            ? `<a class="preview-button" href="${escapeHtml(sectionButtonLinks[sectionId].href)}"${sectionButtonLinks[sectionId].openInNewTab ? ' target="_blank" rel="noopener noreferrer"' : ""} data-layer-id="element:${sectionId}:button">${escapeHtml(button)}</a>`
-            : `<button type="button" data-layer-id="element:${sectionId}:button">${escapeHtml(button)}</button>`
+            ? `<a class="preview-button${buttonPlaceholderClass ? ` ${buttonPlaceholderClass}` : ""}" href="${escapeHtml(sectionButtonLinks[sectionId].href)}"${sectionButtonLinks[sectionId].openInNewTab ? ' target="_blank" rel="noopener noreferrer"' : ""} data-layer-id="element:${sectionId}:button"><span${buttonPlaceholder}>${escapeHtml(button)}</span></a>`
+            : `<button${buttonPlaceholderClass ? ` class="${buttonPlaceholderClass}"` : ""} type="button" data-layer-id="element:${sectionId}:button"><span${buttonPlaceholder}>${escapeHtml(button)}</span></button>`
           : "";
       const fieldMarkup: Record<ContentKey, string> = {
         title: titleMarkup,
@@ -208,8 +228,8 @@ function createPageMarkup({
   return {
     brand,
     colors,
-    markup: `<header class="preview-site-header">${brandMarkup}<nav aria-label="Menu della pagina"><span>La tua pagina</span><span>Contatti</span></nav></header><main class="preview-content">${sectionMarkup}${emptyMarkup}</main><footer class="preview-site-footer">${brandMarkup}<span>Creato con Landing Builder</span></footer>`,
-    spacing: layout === "compact" ? "12px" : "20px",
+    markup: `<header class="preview-site-header">${brandMarkup}<nav aria-label="Menu della pagina"><span>La tua pagina</span><span>Contatti</span></nav></header><main class="preview-content" data-layout="${layout}">${sectionMarkup}${emptyMarkup}</main><footer class="preview-site-footer">${brandMarkup}<span>Creato con Landing Builder</span></footer>`,
+    spacing: layout === "compact" ? "11px" : "18px",
   };
 }
 
@@ -228,9 +248,8 @@ function createLayerTextStyleRules(layerTextStyles: LayerTextStyles) {
   }
 
   if (!overrides.length) return "";
-  const responsiveRules = `.preview-section h2{color:var(--element-text-color,var(--section-text-color,var(--preview-ink)));font-size:calc(clamp(22px,4vw,36px)*var(--element-font-scale,var(--section-font-scale,1)))}.preview-hero h2{color:var(--element-text-color,var(--section-text-color,#fff));font-size:calc(clamp(30px,5vw,48px)*var(--element-font-scale,var(--section-font-scale,1)))}.preview-section p{color:var(--element-text-color,var(--section-text-color,#73818a));font-size:calc(14px*var(--element-font-scale,var(--section-font-scale,1)))}.preview-hero p{color:var(--element-text-color,var(--section-text-color,#d4dbe0))}.preview-section button{color:var(--element-text-color,var(--section-text-color,#192f40));font-size:calc(12px*var(--element-font-scale,var(--section-font-scale,1)))}.preview-site-header strong{color:var(--element-text-color,var(--preview-ink));font-size:calc(14px*var(--element-font-scale,1))}.preview-site-footer strong{color:var(--element-text-color,var(--preview-ink));font-size:calc(10px*var(--element-font-scale,1))}.preview-section h2.preview-placeholder,.preview-section p.preview-placeholder{color:var(--element-text-color,var(--section-text-color,#9aa2a6))!important}`;
-  const phoneRules = `@media(max-width:520px){.preview-section h2{font-size:calc(24px*var(--element-font-scale,var(--section-font-scale,1)))}.preview-hero h2{font-size:calc(30px*var(--element-font-scale,var(--section-font-scale,1)))}}`;
-  return `${overrides.join("")}${responsiveRules}${phoneRules}`;
+  const responsiveRules = `.preview-section h2{color:var(--element-text-color,var(--section-text-color,var(--preview-ink)));font-size:calc(clamp(24px,4cqw,38px)*var(--section-font-scale,1))}.preview-hero h2{color:var(--element-text-color,var(--section-text-color,#fff));font-size:calc(clamp(34px,5cqw,56px)*var(--section-font-scale,1))}.preview-section h2 [data-layer-id],.preview-section p [data-layer-id]{color:var(--element-text-color,inherit);font-size:calc(1em*var(--element-font-scale,1))}.preview-section p{color:var(--element-text-color,var(--section-text-color,#73818a));font-size:calc(14px*var(--section-font-scale,1))}.preview-hero p{color:var(--element-text-color,var(--section-text-color,#d4dbe0))}.preview-section button,.preview-section .preview-button{color:var(--element-text-color,var(--section-button-foreground,var(--section-text-color,#192f40)));font-size:calc(12px*var(--element-font-scale,var(--section-font-scale,1)))}.preview-site-header strong{color:var(--element-text-color,var(--preview-ink));font-size:calc(14px*var(--element-font-scale,1))}.preview-site-footer strong{color:var(--element-text-color,var(--preview-ink));font-size:calc(10px*var(--element-font-scale,1))}`;
+  return `${overrides.join("")}${responsiveRules}`;
 }
 
 function createSectionStyleRules(
@@ -275,8 +294,36 @@ function createResponsiveSectionStyleCss(
 
 function pageCss(input: PreviewInput) {
   const page = createPageMarkup(input);
-  const css = `:root{--preview-ink:${page.colors.ink};--preview-accent:${page.colors.accent};--preview-paper:${page.colors.paper};--preview-gap:${page.spacing}}*{box-sizing:border-box}html{font-family:Arial,Helvetica,sans-serif}body{margin:0;color:#263d4a;background:var(--preview-paper);line-height:1.55}.preview-site-header,.preview-site-footer{display:flex;min-height:52px;align-items:center;justify-content:space-between;gap:12px;padding:12px 22px;border-bottom:1px solid rgba(36,70,91,.12)}.preview-site-header strong,.preview-site-footer strong{overflow:hidden;color:var(--preview-ink);font-family:Georgia,serif;font-size:14px;text-overflow:ellipsis;white-space:nowrap}.preview-site-header nav{display:flex;gap:16px;color:#78838a;font-size:11px}.preview-content{display:grid;gap:var(--preview-gap);padding:20px}.preview-section{padding:24px;border:1px solid rgba(36,70,91,.11);background:rgba(255,255,255,.55)}.preview-hero{display:flex;min-height:250px;flex-direction:column;align-items:flex-start;justify-content:center;padding:36px;background:var(--preview-ink);color:#fff}.preview-section-kicker{display:block;color:#94772e;font-size:10px;font-weight:800;letter-spacing:.12em;text-transform:uppercase}.preview-hero .preview-section-kicker{color:var(--preview-accent)}.preview-section h2{max-width:90%;margin:8px 0 0;color:var(--preview-ink);font-family:Georgia,serif;font-size:clamp(22px,4vw,36px);font-weight:500;letter-spacing:-.04em;line-height:1.1}.preview-hero h2{color:#fff;font-size:clamp(30px,5vw,48px)}.preview-section p{max-width:540px;margin:10px 0 0;color:#73818a;font-size:14px;line-height:1.7;white-space:pre-wrap}.preview-hero p{color:#d4dbe0}.preview-section button,.preview-section .preview-button{display:inline-flex;min-height:38px;align-items:center;margin-top:16px;padding:0 16px;border:0;color:var(--section-button-foreground,var(--section-text-color,#192f40));background:var(--section-button-background,var(--preview-accent));font-size:12px;font-weight:750;text-decoration:none}.preview-placeholder{color:#9aa2a6!important;font-style:italic}.preview-site-footer{border-top:1px solid rgba(36,70,91,.12);border-bottom:0;color:#8b969a;font-size:10px}.preview-site-footer strong{font-family:Arial,Helvetica,sans-serif;font-size:10px}.preview-empty{min-height:250px}.preview-empty p{color:#73818a}@media(max-width:520px){.preview-site-header,.preview-site-footer{padding-inline:13px}.preview-site-header nav{gap:8px;font-size:9px}.preview-content{padding:12px}.preview-section{padding:16px}.preview-hero{min-height:200px;padding:20px}.preview-section h2{font-size:24px}.preview-hero h2{font-size:30px}}`;
   const imageRules = ".preview-section-image{display:block;max-width:100%;max-height:360px;object-fit:cover}";
+  const css = `:root{--preview-ink:${page.colors.ink};--preview-accent:${page.colors.accent};--preview-paper:${page.colors.paper};--preview-gap:${page.spacing}}
+*{box-sizing:border-box}
+html{font-family:Arial,Helvetica,sans-serif}
+body{container-type:inline-size;margin:0;color:#263d4a;background:var(--preview-paper);line-height:1.55}
+.preview-site-header,.preview-site-footer{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 24px;border-bottom:1px solid rgba(36,70,91,.12)}
+.preview-site-header{min-height:54px}
+.preview-site-footer{min-height:48px;border-top:1px solid rgba(36,70,91,.12);border-bottom:0;color:#8b969a;font-size:10px}
+.preview-site-header strong,.preview-site-footer strong{color:var(--preview-ink);font-family:Georgia,serif;font-size:14px}
+.preview-site-footer strong{font-family:Arial,Helvetica,sans-serif;font-size:10px}
+.preview-site-header nav{display:flex;gap:18px;color:#78838a;font-size:11px}
+.preview-content{display:grid;gap:var(--preview-gap);padding:20px}
+.preview-section{min-height:170px;padding:25px;border:1px solid rgba(36,70,91,.12);background:rgba(255,255,255,.62)}
+.preview-content[data-layout="compact"] .preview-section{min-height:140px;padding:17px}
+.preview-hero{display:flex;min-height:290px;align-items:flex-start;flex-direction:column;justify-content:center;padding:40px;background:var(--preview-ink);color:#fff}
+.preview-content[data-layout="compact"] .preview-hero{min-height:220px;padding:25px}
+.preview-section-kicker{display:block;color:#94772e;font-size:10px;font-weight:800;letter-spacing:.12em;text-transform:uppercase}
+.preview-hero .preview-section-kicker{color:var(--preview-accent)}
+.preview-section h2{max-width:90%;margin:8px 0 0;color:var(--element-text-color,var(--section-text-color,var(--preview-ink)));font-family:Georgia,serif;font-size:clamp(24px,4cqw,38px);font-weight:500;letter-spacing:-.04em;line-height:1.12}
+.preview-hero h2{max-width:700px;color:var(--element-text-color,var(--section-text-color,#fff));font-size:clamp(34px,5cqw,56px)}
+.preview-section p{max-width:620px;margin:12px 0 0;color:var(--element-text-color,var(--section-text-color,#73818a));font-size:14px;line-height:1.7;white-space:pre-wrap}
+.preview-hero p{color:var(--element-text-color,var(--section-text-color,#d4dbe0))}
+.preview-section button,.preview-section .preview-button{display:inline-flex;min-height:39px;align-items:center;margin-top:18px;padding:0 16px;border:0;color:var(--element-text-color,var(--section-button-foreground,var(--section-text-color,#192f40)));background:var(--section-button-background,var(--preview-accent));font-family:inherit;font-size:12px;font-weight:750;line-height:inherit;text-decoration:none}
+.preview-site-header [data-placeholder="true"],.preview-site-footer [data-placeholder="true"],.preview-section [data-placeholder="true"]{color:var(--element-text-color,var(--section-text-color,#9aa2a6));font-style:italic}
+.preview-hero [data-placeholder="true"]{color:var(--element-text-color,var(--section-text-color,#c3ccd2))}
+.preview-section button.preview-placeholder,.preview-section .preview-button.preview-placeholder{color:var(--element-text-color,var(--section-button-foreground,var(--section-text-color,#9aa2a6)));font-style:italic}
+.preview-hero button.preview-placeholder,.preview-hero .preview-button.preview-placeholder{color:var(--element-text-color,var(--section-button-foreground,var(--section-text-color,#c3ccd2)))}
+.preview-empty{min-height:250px}
+.preview-empty p{color:#73818a}
+@media(max-width:760px){.preview-site-header,.preview-site-footer{padding-inline:14px}.preview-site-header nav{gap:8px;font-size:9px}.preview-content{padding:12px}.preview-section{min-height:145px;padding:18px}.preview-hero{min-height:220px;padding:24px}}`;
   const backgroundRules = `[data-section-background="paper"]{background:var(--preview-paper);--section-text-color:var(--preview-ink);--section-button-background:var(--preview-accent);--section-button-foreground:var(--preview-ink)}[data-section-background="paper"] .preview-section-kicker{color:var(--preview-ink)}[data-section-background="ink"]{background:var(--preview-ink);--section-text-color:#fff;--section-button-background:var(--preview-accent);--section-button-foreground:var(--preview-ink)}[data-section-background="ink"] .preview-section-kicker{color:var(--preview-accent)}[data-section-background="accent"]{background:var(--preview-accent);--section-text-color:var(--preview-ink);--section-button-background:var(--preview-paper);--section-button-foreground:var(--preview-ink)}[data-section-background="accent"] .preview-section-kicker{color:var(--preview-ink)}`;
   return `${css}${imageRules}${backgroundRules}${createResponsiveSectionStyleCss(input.sectionAlignments, input.sectionSpacings)}${createLayerTextStyleRules(input.layerTextStyles)}`;
 }

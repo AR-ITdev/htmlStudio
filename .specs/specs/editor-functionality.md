@@ -96,10 +96,11 @@ Nessuna decisione aperta per il perimetro attualmente implementato.
 Le funzioni seguenti sono approvate e tracciate nella roadmap:
 
 - livelli responsive con modifica singola e multi-selezione; le modifiche bulk riguardano solo proprietà visuali condivisibili e non sostituiscono i contenuti unici (implementati in #16);
+- fedeltà completa tra anteprima ed export mediante regole di rendering condivise e verifica a larghezze differenti;
 - controlli contestuali per link, sfondi e spaziatura (implementati in #11); i controlli immagini si integrano con la libreria #12;
 - fedeltà completa tra anteprima ed export mediante regole di rendering condivise e verifica a larghezze differenti;
 - salvataggio e apertura espliciti del progetto editor in formato `.hstudio`;
-- libreria di immagini e risorse locali (issue #12 in corso);
+- libreria di immagini e risorse locali (implementata in #12);
 - sezioni e template riutilizzabili;
 - verifiche SEO e accessibilità non bloccanti prima dell'esportazione.
 

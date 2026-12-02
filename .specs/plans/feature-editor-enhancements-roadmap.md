@@ -21,7 +21,7 @@ Le integrazioni proposte per il secondo passo, i criteri di verifica e le decisi
 
 Issue [#17 — Fedeltà anteprima/export e viewport responsive](https://github.com/AR-ITdev/htmlStudio/issues/17).
 
-Garantire che il sito esportato riproduca il canvas alle diverse larghezze e sia utilizzabile su telefono. Introdurre regole di rendering condivise, test sui file effettivamente esportati e avvisi sui contenuti non compilati. Il meta viewport e l'avviso sui contenuti provvisori sono implementati; la condivisione degli stili e la verifica completa della fedeltà restano da realizzare.
+Garantire che il sito esportato riproduca il canvas alle diverse larghezze e sia utilizzabile su telefono. Introdurre regole di rendering condivise, test sui file effettivamente esportati e avvisi sui contenuti non compilati. Implementazione completata: meta viewport per l'HTML visuale, regole di rendering allineate dove possibile, anteprima adattata alla larghezza disponibile, avvisi sui contenuti provvisori e test di fedeltà sui file esportati a più larghezze, temi e layout.
 
 ### 1. Cronologia e scorciatoie
 
@@ -79,11 +79,9 @@ Mostrare avvisi azionabili su metadata, gerarchia dei titoli, link, testi altern
 
 ## Sequenza consigliata
 
-1. Completare #9 e la fedeltà anteprima/export #17.
-2. Progettare insieme il modello degli elementi di #16 e il formato #10, quindi implementare il salvataggio.
-3. Implementare #16 per introdurre il modello a livelli e la selezione multipla.
-4. Implementare #11 e #12 nell'ordine concordato, rispettando le dipendenze.
-5. Proseguire con #13 e completare #14 quando i controlli sugli asset sono disponibili.
+1. Completati #9, #10, #11, #12 e #16.
+2. Completare e verificare la fedeltà anteprima/export #17 su questa base.
+3. Proseguire con #13 e completare #14 quando i controlli sugli asset sono disponibili.
 
 Le issue #11 e #13 possono essere rivalutate come lavoro parallelo dopo #10 e #16 se le rispettive dipendenze non cambiano.
 

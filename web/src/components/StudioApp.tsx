@@ -3056,6 +3056,13 @@ export function StudioApp() {
                   {isImporting ? "Apro il progetto…" : "Apri progetto .hstudio"}
                 </button>
                 <h4>File del sito statico</h4>
+                {!codeMode && (missingContentCount > 0 || sections.length === 0) && (
+                  <p className={styles.panelHint} role="status">
+                    {sections.length === 0
+                      ? "La pagina non contiene sezioni: il sito esportato mostrerà un messaggio provvisorio."
+                      : `${missingContentCount} ${missingContentCount === 1 ? "contenuto non è stato compilato" : "contenuti non sono stati compilati"}: il sito esportato mostrerà testi provvisori.`}
+                  </p>
+                )}
                 <ul className={styles.exportList}>
                   {exportFiles.map((file) => (
                     <li key={file.name}>
