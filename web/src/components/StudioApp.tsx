@@ -75,6 +75,10 @@ import {
 import { createHstudioArchive, readHstudioProject } from "@/lib/hstudio-project";
 import { isSafeLinkHref } from "@/lib/safe-link";
 import {
+  analyzeProjectQuality,
+  type QualityFinding,
+} from "@/lib/quality-audit";
+import {
   getCodeByteSize,
   getImageExtension,
   getImageAssetsByteSize,
@@ -85,6 +89,16 @@ import {
   readImageAsset,
   validateImageAsset,
 } from "@/lib/asset-policy";
+import {
+  applyTemplateToVisual,
+  createTemplateSnapshot,
+  maxSavedTemplates,
+  maxTemplateNameLength,
+  pageTemplatePresets,
+  sectionTemplatePresets,
+  type CustomTemplate,
+  type TemplatePreset,
+} from "@/lib/template-library";
 import styles from "./StudioApp.module.css";
 
 type Panel = "activity" | "structure" | "appearance" | "layers" | "assets" | "code" | "export";
@@ -182,6 +196,7 @@ function getLayerStyleVariables(
 const initialVisualEditorState: VisualEditorState = {
   activity: "",
   startMode: "suggested",
+  metaDescription: "",
   sections: [...suggestedSections],
   hiddenLayerIds: [],
   lockedLayerIds: [],
@@ -689,6 +704,7 @@ export function StudioApp() {
   const {
     activity,
     startMode,
+    metaDescription,
     sections,
     hiddenLayerIds,
     lockedLayerIds,
@@ -727,10 +743,18 @@ export function StudioApp() {
   const [isImportingAssets, setIsImportingAssets] = useState(false);
   const [imageAssets, setImageAssets] = useState<PreviewImageAsset[]>([]);
   const [structureMessage, setStructureMessage] = useState("");
+  const [customTemplates, setCustomTemplates] = useState<CustomTemplate[]>([]);
+  const [templateSearch, setTemplateSearch] = useState("");
+  const [templateName, setTemplateName] = useState("");
+  const [templateMessage, setTemplateMessage] = useState("");
+  const [templateError, setTemplateError] = useState("");
   const [isImporting, setIsImporting] = useState(false);
   const [isExportingZip, setIsExportingZip] = useState(false);
   const [isSavingProject, setIsSavingProject] = useState(false);
   const [isFileDrag, setIsFileDrag] = useState(false);
+  const [qualityFindings, setQualityFindings] = useState<QualityFinding[]>([]);
+  const [isQualityAuditReady, setIsQualityAuditReady] = useState(false);
+  const [previewRevision, setPreviewRevision] = useState(0);
   const [draggedSection, setDraggedSection] = useState<SectionId | null>(null);
   const [selectedLayerIds, setSelectedLayerIds] = useState(["page"]);
   const [layerMessage, setLayerMessage] = useState("");
@@ -752,6 +776,8 @@ export function StudioApp() {
   const hstudioInputRef = useRef<HTMLInputElement>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
   const replaceImageInputRef = useRef<HTMLInputElement>(null);
+  const visualPreviewRef = useRef<HTMLDivElement>(null);
+  const codePreviewRef = useRef<HTMLIFrameElement>(null);
   const imageAssetsRef = useRef(imageAssets);
   const replacingImageIdRef = useRef<string | null>(null);
   const contextMenuRef = useRef<HTMLDivElement>(null);
@@ -855,34 +881,92 @@ export function StudioApp() {
     const query = search.trim().toLocaleLowerCase("it");
     return activities.filter((item) => item.label.toLocaleLowerCase("it").includes(query));
   }, [search]);
+  const normalizedTemplateSearch = templateSearch.trim().toLocaleLowerCase("it");
+  const filteredPageTemplates = useMemo(
+    () =>
+      pageTemplatePresets.filter(
+        (item) =>
+          !normalizedTemplateSearch ||
+          `${item.name} ${item.description} ${item.sections
+            .map((sectionId) => sectionDefinitions[sectionId].label)
+            .join(" ")}`
+            .toLocaleLowerCase("it")
+            .includes(normalizedTemplateSearch),
+      ),
+    [normalizedTemplateSearch],
+  );
+  const filteredSectionTemplates = useMemo(
+    () =>
+      sectionTemplatePresets.filter(
+        (item) =>
+          !normalizedTemplateSearch ||
+          `${item.name} ${item.description}`
+            .toLocaleLowerCase("it")
+            .includes(normalizedTemplateSearch),
+      ),
+    [normalizedTemplateSearch],
+  );
+  const filteredCustomTemplates = useMemo(
+    () =>
+      customTemplates.filter(
+        (item) =>
+          !normalizedTemplateSearch ||
+          `${item.name} ${item.kind === "page" ? "pagina" : "sezioni"} ${item.visual.sections
+            .map((sectionId) => sectionDefinitions[sectionId].label)
+            .join(" ")}`
+            .toLocaleLowerCase("it")
+            .includes(normalizedTemplateSearch),
+      ),
+    [customTemplates, normalizedTemplateSearch],
+  );
   const codePreview = useMemo(
     () => createCodePreviewDocument(draftCode, imageAssets),
     [draftCode, imageAssets],
   );
-  const exportFiles = useMemo(
+  const currentCode = useMemo(
     () =>
-      getProjectExportFiles(
-        codeMode
-          ? draftCode
-          : createEditableCode({
-              activity: selectedActivity?.label ?? "",
-              content,
-              hiddenLayerIds,
-              layerTextStyles,
-              layout,
-              sectionAlignments,
-              sectionBackgrounds,
-              sectionButtonLinks,
-              sectionFieldOrders,
-              sectionSpacings,
-              imageAssets,
-              sectionImages,
-              sections,
-              theme,
-            }),
-        imageAssets,
-      ),
-    [codeMode, content, draftCode, hiddenLayerIds, imageAssets, layerTextStyles, layout, sectionAlignments, sectionBackgrounds, sectionButtonLinks, sectionFieldOrders, sectionImages, sectionSpacings, sections, selectedActivity?.label, theme],
+      codeMode
+        ? draftCode
+        : createEditableCode({
+            activity: selectedActivity?.label ?? "",
+            content,
+            metaDescription,
+            hiddenLayerIds,
+            layerTextStyles,
+            layout,
+            sectionAlignments,
+            sectionBackgrounds,
+            sectionButtonLinks,
+            sectionFieldOrders,
+            sectionSpacings,
+            imageAssets,
+            sectionImages,
+            sections,
+            theme,
+          }),
+    [
+      codeMode,
+      content,
+      draftCode,
+      hiddenLayerIds,
+      imageAssets,
+      layerTextStyles,
+      layout,
+      metaDescription,
+      sectionAlignments,
+      sectionBackgrounds,
+      sectionButtonLinks,
+      sectionFieldOrders,
+      sectionImages,
+      sectionSpacings,
+      sections,
+      selectedActivity?.label,
+      theme,
+    ],
+  );
+  const exportFiles = useMemo(
+    () => getProjectExportFiles(currentCode, imageAssets),
+    [currentCode, imageAssets],
   );
   const previewWidth = `min(100%, ${previewWidthPx}px)`;
   const missingContentCount =
@@ -894,6 +978,8 @@ export function StudioApp() {
         ).length,
       0,
     );
+  const qualityErrorCount = qualityFindings.filter((finding) => finding.severity === "error").length;
+  const qualityWarningCount = qualityFindings.filter((finding) => finding.severity === "warning").length;
 
   const markUnsaved = useCallback(() => {
     setHasUnsavedChanges(true);
@@ -963,6 +1049,29 @@ export function StudioApp() {
   useEffect(() => () => {
     imageAssetsRef.current.forEach((asset) => URL.revokeObjectURL(asset.previewUrl));
   }, []);
+
+  useEffect(() => {
+    if (activePanel !== "export") return;
+    const frame = window.requestAnimationFrame(() => {
+      const parsedDocument = new DOMParser().parseFromString(currentCode.html, "text/html");
+      const previewDocument = codeMode ? codePreviewRef.current?.contentDocument : null;
+      const documentToAnalyze = previewDocument ?? parsedDocument;
+      const contrastRoot = codeMode
+        ? previewDocument?.body ?? null
+        : visualPreviewRef.current;
+      const missingResources = getImportWarnings(
+        currentCode.html,
+        currentCode.css,
+        currentCode.js,
+        imageAssets,
+      );
+      setQualityFindings(
+        analyzeProjectQuality(documentToAnalyze, missingResources, contrastRoot, !codeMode),
+      );
+      setIsQualityAuditReady(true);
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [activePanel, codeMode, currentCode, imageAssets, previewRevision]);
 
   function updateImageAssets(nextAssets: PreviewImageAsset[]) {
     const retainedUrls = new Set(nextAssets.map((asset) => asset.previewUrl));
@@ -1065,6 +1174,13 @@ export function StudioApp() {
     setLinkValidationState(null);
   }
 
+  function updateMetaDescription(value: string) {
+    if (metaDescription === value) return;
+    commitVisualChange({
+      ...visualHistory.present,
+      metaDescription: value,
+    });
+  }
   function updateSectionContent(sectionId: SectionId, key: ContentKey, value: string) {
     if (effectiveLockedLayerIds.has(`element:${sectionId}:${key}`)) return;
     if (content.sections[sectionId]?.[key] === value) return;
@@ -1113,6 +1229,7 @@ export function StudioApp() {
     return createEditableCode({
       activity: selectedActivity?.label ?? "",
       content,
+      metaDescription,
       hiddenLayerIds,
       layerTextStyles,
       layout,
@@ -1126,6 +1243,86 @@ export function StudioApp() {
       sections,
       theme,
     });
+  }
+
+  function navigateToQualityFinding(finding: QualityFinding) {
+    if (codeMode) {
+      setActivePanel("code");
+      window.setTimeout(() => {
+        const previewDocument = codePreviewRef.current?.contentDocument;
+        const source = previewDocument?.documentElement;
+        let target: Element | null = source ?? null;
+        for (const index of finding.domPath ?? []) {
+          target = target?.children.item(index) ?? null;
+        }
+        target?.scrollIntoView({ block: "center", behavior: "smooth" });
+        codePreviewRef.current?.focus();
+        document.querySelector<HTMLTextAreaElement>(`.${styles.codeField} textarea`)?.focus();
+      }, 0);
+      return;
+    }
+
+    if (finding.focus === "description") {
+      setActivePanel("export");
+      window.setTimeout(() => {
+        document.querySelector<HTMLTextAreaElement>('[aria-label="Descrizione SEO"]')?.focus();
+      }, 0);
+      return;
+    }
+
+    if (finding.focus === "brand") {
+      setSelectedLayerIds(["element:brand"]);
+      setActivePanel("appearance");
+      window.setTimeout(() => {
+        Array.from(document.querySelectorAll<HTMLElement>("[data-layer-id]"))
+          .find((element) => element.dataset.layerId === "element:brand")
+          ?.focus();
+      }, 0);
+      return;
+    }
+
+    if (finding.focus === "structure") {
+      setSelectedLayerIds(finding.sectionId ? [`section:${finding.sectionId}`] : ["page"]);
+      setActivePanel("structure");
+      if (finding.sectionId) {
+        window.setTimeout(() => {
+          Array.from(document.querySelectorAll<HTMLElement>("[data-layer-id]"))
+            .find((element) => element.dataset.layerId === `element:${finding.sectionId}:title`)
+            ?.focus();
+        }, 0);
+      }
+      return;
+    }
+
+    if (finding.sectionId) {
+      setSelectedLayerIds(
+        finding.focus === "link"
+          ? [`element:${finding.sectionId}:button`]
+          : [`section:${finding.sectionId}`],
+      );
+      setActivePanel("appearance");
+      window.setTimeout(() => {
+        if (finding.focus === "link") {
+          document.querySelector<HTMLInputElement>(".buttonLinkForm input")?.focus();
+        } else if (finding.focus === "alt") {
+          const sectionId = finding.sectionId;
+          if (sectionId) {
+            document.querySelector<HTMLInputElement>(
+              `[aria-label^="Testo alternativo · ${sectionDefinitions[sectionId].label}"]`,
+            )?.focus();
+          }
+        } else {
+          Array.from(document.querySelectorAll<HTMLElement>("[data-layer-id]"))
+            .find((element) => element.dataset.layerId === `section:${finding.sectionId}`)
+            ?.scrollIntoView({ block: "center", behavior: "smooth" });
+        }
+      }, 0);
+      return;
+    }
+
+    setSelectedLayerIds(["page"]);
+    setActivePanel("appearance");
+    window.setTimeout(() => visualPreviewRef.current?.scrollIntoView({ block: "center" }), 0);
   }
 
   function togglePanel(panel: Panel) {
@@ -1357,6 +1554,101 @@ export function StudioApp() {
       sections: [...sections, sectionId],
     });
     setStructureMessage(`${sectionDefinitions[sectionId].label} aggiunta alla pagina.`);
+  }
+
+  function saveCustomTemplate(kind: CustomTemplate["kind"]) {
+    const name = templateName.trim();
+    if (!name) {
+      setTemplateError("Inserisci un nome per il template.");
+      return;
+    }
+    if (name.length > maxTemplateNameLength) {
+      setTemplateError(`Il nome può contenere al massimo ${maxTemplateNameLength} caratteri.`);
+      return;
+    }
+    if (customTemplates.some((template) => template.name.toLocaleLowerCase("it") === name.toLocaleLowerCase("it"))) {
+      setTemplateError("Esiste già un template personale con questo nome.");
+      return;
+    }
+    if (customTemplates.length >= maxSavedTemplates) {
+      setTemplateError(`Puoi salvare al massimo ${maxSavedTemplates} template personali nel progetto.`);
+      return;
+    }
+    if (kind === "sections" && selectedSectionIds.length === 0) {
+      setTemplateError("Seleziona una o più sezioni dal pannello Livelli.");
+      return;
+    }
+
+    const template: CustomTemplate = {
+      id: crypto.randomUUID(),
+      name,
+      kind,
+      visual: createTemplateSnapshot(
+        visualHistory.present,
+        kind === "page" ? sections : selectedSectionIds,
+        kind,
+      ),
+    };
+    setCustomTemplates((current) => [...current, template]);
+    setTemplateName("");
+    setTemplateError("");
+    setTemplateMessage(`Template "${name}" salvato nel progetto corrente.`);
+    markUnsaved();
+  }
+
+  function applyReusableTemplate(
+    template: TemplatePreset | CustomTemplate,
+    operation: "insert" | "replace",
+  ) {
+    if (codeMode) {
+      setTemplateMessage("Torna alla modalità visuale per applicare un template.");
+      return;
+    }
+    if (operation === "replace" && !window.confirm("Sostituire la struttura corrente con questo template?")) {
+      return;
+    }
+
+    const templateSections = "visual" in template ? template.visual.sections : template.sections;
+    const application =
+      "visual" in template
+        ? {
+            kind: template.kind,
+            sections: template.visual.sections,
+            visual: template.visual,
+          }
+        : template;
+    const { visual: nextVisual, skippedSections } = applyTemplateToVisual(
+      visualHistory.present,
+      application,
+      operation,
+    );
+    if (
+      operation === "insert" &&
+      templateSections.every((sectionId) => sections.includes(sectionId))
+    ) {
+      setTemplateMessage("La pagina contiene già tutte le sezioni di questo template.");
+      return;
+    }
+
+    commitVisualChange(nextVisual);
+    setSelectedLayerIds(["page"]);
+    setTemplateMessage(
+      skippedSections.length
+        ? `Template applicato. Sezioni già presenti e non sovrascritte: ${skippedSections
+            .map((sectionId) => sectionDefinitions[sectionId].label)
+            .join(", ")}.`
+        : operation === "insert"
+          ? "Template aggiunto alla pagina senza sostituire i contenuti esistenti."
+          : "Pagina sostituita con il template.",
+    );
+  }
+
+  function removeCustomTemplate(template: CustomTemplate) {
+    if (!window.confirm(`Rimuovere il template personale "${template.name}" dal progetto?`)) return;
+    setCustomTemplates((current) => current.filter((item) => item.id !== template.id));
+    setTemplateMessage(`Template "${template.name}" rimosso dal progetto.`);
+    setTemplateError("");
+    markUnsaved();
   }
 
   function moveSection(index: number, direction: -1 | 1) {
@@ -1675,6 +1967,14 @@ export function StudioApp() {
       setAssetError("Rimuovi prima l'immagine dalle sezioni a cui è assegnata.");
       return;
     }
+    if (
+      customTemplates.some((template) =>
+        Object.values(template.visual.sectionImages).some((image) => image?.assetId === assetId),
+      )
+    ) {
+      setAssetError("L'immagine è usata da un template personale. Rimuovi prima il template o l'immagine dal template.");
+      return;
+    }
     const asset = imageAssets.find((image) => image.id === assetId);
     if (!asset) return;
     const nextAssets = imageAssets.filter((image) => image.id !== assetId);
@@ -1725,6 +2025,7 @@ export function StudioApp() {
       const previews = createImagePreviews(project.images);
       dispatchVisualHistory({ type: "load", state: project.visual });
       updateImageAssets(previews);
+      setCustomTemplates(project.customTemplates);
       setDraftCode(project.code);
       setCodeMode(project.mode === "code");
       setCodeDirty(false);
@@ -1748,15 +2049,6 @@ export function StudioApp() {
     const file = input.files?.[0];
     input.value = "";
     if (file) void openHstudioProject(file);
-  }
-
-  function assertSectionImageAltText() {
-    const missing = Object.entries(sectionImages).find(([, image]) => !image?.altText.trim());
-    if (missing) {
-      throw new Error(
-        `Inserisci il testo alternativo per l'immagine assegnata a "${sectionDefinitions[missing[0] as SectionId].label}".`,
-      );
-    }
   }
 
   function handleFileDragEnter(event: DragEvent<HTMLDivElement>) {
@@ -1785,7 +2077,6 @@ export function StudioApp() {
 
   function downloadProjectFile(file: ProjectExportFile) {
     try {
-      assertSectionImageAltText();
       const blob = new Blob([
         typeof file.content === "string" ? file.content : toArrayBuffer(file.content),
       ], { type: file.mimeType });
@@ -1809,7 +2100,6 @@ export function StudioApp() {
     setImportError("");
     setFileMessage("");
     try {
-      assertSectionImageAltText();
       const archive = await createProjectZip(exportFiles);
       const htmlName = exportFiles[0]?.name ?? "index.html";
       const archiveName = `${htmlName.replace(/\.html?$/i, "") || "landing-page"}.zip`;
@@ -1835,7 +2125,6 @@ export function StudioApp() {
     setImportError("");
     setFileMessage("");
     try {
-      assertSectionImageAltText();
       const code = codeMode ? draftCode : createCurrentCode();
       const archive = await createHstudioArchive({
         mode: codeMode ? "code" : "visual",
@@ -1847,6 +2136,7 @@ export function StudioApp() {
           mimeType,
           content,
         })),
+        customTemplates,
       });
       const archiveName = getHstudioFileName(code.htmlName);
       const blob = new Blob([new Uint8Array(archive)], { type: "application/zip" });
@@ -1930,6 +2220,7 @@ export function StudioApp() {
     );
     return (
       <div
+        ref={visualPreviewRef}
         className={styles.previewPage}
         data-theme={theme}
         data-layout={layout}
@@ -1965,7 +2256,7 @@ export function StudioApp() {
         >
           {sections.length === 0 && (
             <section className={styles.previewEmpty}>
-              <h2>La tua pagina è pronta a prendere forma</h2>
+              <h1>La tua pagina è pronta a prendere forma</h1>
               <p>Aggiungi una sezione dalla toolbar o con il tasto destro.</p>
             </section>
           )}
@@ -1991,9 +2282,11 @@ export function StudioApp() {
             };
             const renderSectionField = (field: ContentKey) => {
               switch (field) {
-                case "title":
-                  return hiddenLayers.has(`element:${sectionId}:title`) ? null : (
-                    <h2>
+                case "title": {
+                  if (hiddenLayers.has(`element:${sectionId}:title`)) return null;
+                  const Heading = isHero ? "h1" : "h2";
+                  return (
+                    <Heading>
                       <InlineText
                         value={values.title ?? ""}
                         placeholder={titlePlaceholder}
@@ -2009,8 +2302,9 @@ export function StudioApp() {
                         onSelect={() => selectLayerId(`element:${sectionId}:title`)}
                         onCommit={(value) => updateSectionContent(sectionId, "title", value)}
                       />
-                    </h2>
+                    </Heading>
                   );
+                }
                 case "body":
                   return hiddenLayers.has(`element:${sectionId}:body`) ? null : (
                     <p>
@@ -2058,7 +2352,6 @@ export function StudioApp() {
             const sectionImageAsset = sectionImage
               ? imageAssets.find((asset) => asset.id === sectionImage.assetId)
               : undefined;
-
             return (
               <section
                 className={`${styles.previewSection}${isHero ? ` ${styles.previewHero}` : ""}${draggedSection === sectionId ? ` ${styles.isDragging}` : ""}`}
@@ -2311,11 +2604,13 @@ export function StudioApp() {
           <div className={styles.canvasViewport} data-device={device}>
             {codeMode ? (
               <iframe
+                ref={codePreviewRef}
                 className={styles.codePreview}
                 title="Anteprima isolata della landing page"
                 sandbox="allow-same-origin"
                 srcDoc={codePreview}
                 style={{ width: previewWidth }}
+                onLoad={() => setPreviewRevision((revision) => revision + 1)}
               />
             ) : (
               renderVisualPreview()
@@ -2438,6 +2733,10 @@ export function StudioApp() {
                     {imageAssets.map((asset) => {
                       const isAssigned = Object.values(sectionImages).some(
                         (image) => image?.assetId === asset.id,
+                      ) || customTemplates.some((template) =>
+                        Object.values(template.visual.sectionImages).some(
+                          (image) => image?.assetId === asset.id,
+                        ),
                       );
                       const sizeInMb = (asset.content.byteLength / (1024 * 1024)).toFixed(1);
                       return (
@@ -2549,6 +2848,146 @@ export function StudioApp() {
                   )}
                 </div>
                 <p className={styles.panelHint} role="status">{structureMessage || "Riordina le sezioni trascinandole nel canvas o usando le frecce."}</p>
+                <div className={styles.templateLibrary}>
+                  <h4>Libreria di sezioni e template</h4>
+                  <p className={styles.panelHint}>
+                    Cerca e visualizza la struttura prima di applicarla. I preset non aggiungono testi dimostrativi.
+                  </p>
+                  <label className={styles.panelHint} htmlFor="template-library-search">
+                    Cerca template e sezioni
+                  </label>
+                  <input
+                    id="template-library-search"
+                    className={styles.panelInput}
+                    type="search"
+                    value={templateSearch}
+                    onChange={(event) => setTemplateSearch(event.currentTarget.value)}
+                  />
+                  <h5>Pagine</h5>
+                  {filteredPageTemplates.map((template) => (
+                    <article className={styles.templateCard} key={template.id}>
+                      <strong>{template.name}</strong>
+                      <p>{template.description}</p>
+                      <ol aria-label={`Anteprima ${template.name}`}>
+                        {template.sections.map((sectionId) => (
+                          <li key={sectionId}>{sectionDefinitions[sectionId].label}</li>
+                        ))}
+                      </ol>
+                      <div className={styles.templateActions}>
+                        <button
+                          type="button"
+                          disabled={codeMode}
+                          onClick={() => applyReusableTemplate(template, "insert")}
+                        >
+                          Aggiungi alla pagina
+                        </button>
+                        <button
+                          type="button"
+                          disabled={codeMode}
+                          onClick={() => applyReusableTemplate(template, "replace")}
+                        >
+                          Sostituisci pagina
+                        </button>
+                      </div>
+                    </article>
+                  ))}
+                  <h5>Sezioni</h5>
+                  {filteredSectionTemplates.map((template) => (
+                    <article className={styles.templateCard} key={template.id}>
+                      <strong>{template.name}</strong>
+                      <p>{template.description}</p>
+                      <ol aria-label={`Anteprima ${template.name}`}>
+                        {template.sections.map((sectionId) => (
+                          <li key={sectionId}>{sectionDefinitions[sectionId].label}</li>
+                        ))}
+                      </ol>
+                      <div className={styles.templateActions}>
+                        <button
+                          type="button"
+                          disabled={codeMode}
+                          onClick={() => applyReusableTemplate(template, "insert")}
+                        >
+                          Aggiungi alla pagina
+                        </button>
+                        <button
+                          type="button"
+                          disabled={codeMode}
+                          onClick={() => applyReusableTemplate(template, "replace")}
+                        >
+                          Sostituisci pagina
+                        </button>
+                      </div>
+                    </article>
+                  ))}
+                  <h5>Template personali ({customTemplates.length}/{maxSavedTemplates})</h5>
+                  <label className={styles.panelHint} htmlFor="custom-template-name">
+                    Nome del template personale
+                  </label>
+                  <input
+                    id="custom-template-name"
+                    className={styles.panelInput}
+                    type="text"
+                    maxLength={maxTemplateNameLength}
+                    value={templateName}
+                    onChange={(event) => {
+                      setTemplateName(event.currentTarget.value);
+                      setTemplateError("");
+                    }}
+                  />
+                  <div className={styles.templateActions}>
+                    <button
+                      type="button"
+                      disabled={codeMode || customTemplates.length >= maxSavedTemplates}
+                      onClick={() => saveCustomTemplate("page")}
+                    >
+                      Salva pagina corrente
+                    </button>
+                    <button
+                      type="button"
+                      disabled={codeMode || customTemplates.length >= maxSavedTemplates || selectedSectionIds.length === 0}
+                      onClick={() => saveCustomTemplate("sections")}
+                    >
+                      Salva sezioni selezionate ({selectedSectionIds.length})
+                    </button>
+                  </div>
+                  {templateError && <p className={styles.panelHint} role="alert">{templateError}</p>}
+                  {filteredCustomTemplates.map((template) => (
+                    <article className={styles.templateCard} key={template.id}>
+                      <strong>{template.name}</strong>
+                      <p>{template.kind === "page" ? "Pagina completa" : "Sezioni selezionate"}</p>
+                      <ol aria-label={`Anteprima ${template.name}`}>
+                        {template.visual.sections.map((sectionId) => (
+                          <li key={sectionId}>{sectionDefinitions[sectionId].label}</li>
+                        ))}
+                        {template.visual.sections.length === 0 && <li>Pagina vuota</li>}
+                      </ol>
+                      <div className={styles.templateActions}>
+                        <button
+                          type="button"
+                          disabled={codeMode}
+                          onClick={() => applyReusableTemplate(template, "insert")}
+                        >
+                          Aggiungi alla pagina
+                        </button>
+                        <button
+                          type="button"
+                          disabled={codeMode}
+                          onClick={() => applyReusableTemplate(template, "replace")}
+                        >
+                          Sostituisci pagina
+                        </button>
+                        <button type="button" onClick={() => removeCustomTemplate(template)}>
+                          Rimuovi
+                        </button>
+                      </div>
+                    </article>
+                  ))}
+                  {filteredPageTemplates.length + filteredSectionTemplates.length + filteredCustomTemplates.length === 0 && (
+                    <p className={styles.panelHint}>Nessun template trovato. Prova un altro termine.</p>
+                  )}
+                  {templateMessage && <p className={styles.panelHint} role="status">{templateMessage}</p>}
+                  {codeMode && <p className={styles.panelHint}>I template sono disponibili in modalità visuale.</p>}
+                </div>
               </section>
             )}
 
@@ -2904,6 +3343,55 @@ export function StudioApp() {
               <section aria-labelledby="export-panel-title">
                 <h3 id="export-panel-title">Salva ed esporta</h3>
                 <p className={styles.panelHint}>Il progetto modificabile .hstudio e il sito statico ZIP sono file distinti, preparati nel browser.</p>
+                <section className={styles.qualityAudit} aria-labelledby="quality-audit-title">
+                  <h4 id="quality-audit-title">Verifica SEO e accessibilità</h4>
+                  <p className={styles.panelHint}>Analisi locale di titolo, descrizione, struttura, link, testi alternativi, contrasto e risorse.</p>
+                  <p className={styles.qualityAuditStatus} role="status" aria-live="polite">
+                    {!isQualityAuditReady
+                      ? "Analisi in corso…"
+                      : qualityFindings.length === 0
+                        ? "Nessun problema rilevato."
+                        : `${qualityErrorCount} ${qualityErrorCount === 1 ? "errore" : "errori"} · ${qualityWarningCount} ${qualityWarningCount === 1 ? "avviso" : "avvisi"}`}
+                  </p>
+                  {qualityFindings.length > 0 && (
+                    <ul className={styles.qualityFindingList}>
+                      {qualityFindings.map((finding) => (
+                        <li key={finding.id}>
+                          <button
+                            className={styles.qualityFinding}
+                            type="button"
+                            data-severity={finding.severity}
+                            onClick={() => navigateToQualityFinding(finding)}
+                          >
+                            <span className={styles.qualityFindingMeta}>
+                              {finding.severity === "error" ? "Errore" : "Avviso"}
+                              {" · "}
+                              {finding.category === "seo"
+                                ? "SEO"
+                                : finding.category === "resources"
+                                  ? "Risorse"
+                                  : "Accessibilità"}
+                            </span>
+                            <span>{finding.message}</span>
+                            <span className={styles.qualityFindingAction}>Vai al controllo</span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  <p className={styles.panelHint}>I risultati non bloccano il salvataggio o l&apos;esportazione.</p>
+                </section>
+                <label className={styles.metadataField}>
+                  <span>Descrizione per i motori di ricerca</span>
+                  <textarea
+                    className={styles.panelInput}
+                    aria-label="Descrizione SEO"
+                    maxLength={320}
+                    value={metaDescription}
+                    placeholder="Descrivi brevemente il contenuto della pagina."
+                    onChange={(event) => updateMetaDescription(event.currentTarget.value)}
+                  />
+                </label>
                 <button
                   className={styles.zipButton}
                   type="button"

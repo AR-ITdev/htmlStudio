@@ -48,10 +48,15 @@ import {
 } from "@/lib/project-files";
 import { getHideableLayerIds } from "@/lib/layer-model";
 import { isSafeLinkHref } from "@/lib/safe-link";
+import {
+  maxSavedTemplates,
+  maxTemplateNameLength,
+  type CustomTemplate,
+} from "@/lib/template-library";
 
 const formatName = "hstudio";
-const formatVersion = 10;
-const supportedFormatVersions = new Set([1, 2, 3, 4, 5, 6, 7, 8, 9, formatVersion]);
+const formatVersion = 11;
+const supportedFormatVersions = new Set([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, formatVersion]);
 const manifestPath = "manifest.json";
 const contentKeys: ContentKey[] = ["title", "body", "button"];
 const activityIds = new Set(activities.map((activity) => activity.id));
@@ -84,6 +89,7 @@ type HstudioManifest = {
     js: AssetReference[];
   };
   images: ImageAssetReference[];
+  customTemplates: CustomTemplate[];
 };
 
 export type HstudioProject = {
@@ -91,6 +97,7 @@ export type HstudioProject = {
   visual: VisualEditorState;
   code: EditableCode;
   images: ProjectImageAsset[];
+  customTemplates: CustomTemplate[];
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -121,6 +128,7 @@ function validateVisualState(value: unknown, version: number): VisualEditorState
     (layout !== "spacious" && layout !== "compact") ||
     !isRecord(content) ||
     typeof content.brand !== "string" ||
+    (version >= 11 && typeof value.metaDescription !== "string") ||
     !isRecord(content.sections)
   ) {
     throw new Error("Il progetto contiene dati visuali non validi.");
@@ -335,6 +343,7 @@ function validateVisualState(value: unknown, version: number): VisualEditorState
   return {
     activity: activity as ActivityId | "",
     startMode: startMode as VisualEditorState["startMode"],
+    metaDescription: version >= 11 ? value.metaDescription as string : "",
     sections: sections as SectionId[],
     hiddenLayerIds: hiddenLayerIds as string[],
     lockedLayerIds: lockedLayerIds as string[],
@@ -349,6 +358,45 @@ function validateVisualState(value: unknown, version: number): VisualEditorState
     theme: theme as Theme,
     layout,
   };
+}
+
+function validateCustomTemplates(value: unknown, version: number): CustomTemplate[] {
+  if (version < 11) return [];
+  if (!Array.isArray(value) || value.length > maxSavedTemplates) {
+    throw new Error("Il progetto contiene troppi template personali o un elenco non valido.");
+  }
+
+  const ids = new Set<string>();
+  const names = new Set<string>();
+  return value.map((templateValue): CustomTemplate => {
+    if (
+      !isRecord(templateValue) ||
+      typeof templateValue.id !== "string" ||
+      !/^[a-zA-Z0-9-]{1,128}$/.test(templateValue.id) ||
+      typeof templateValue.name !== "string" ||
+      !templateValue.name.trim() ||
+      templateValue.name.length > maxTemplateNameLength ||
+      /[\u0000-\u001f\u007f]/.test(templateValue.name) ||
+      (templateValue.kind !== "page" && templateValue.kind !== "sections") ||
+      ids.has(templateValue.id) ||
+      names.has(templateValue.name.trim().toLocaleLowerCase("it"))
+    ) {
+      throw new Error("Il progetto contiene un template personale non valido.");
+    }
+
+    const visual = validateVisualState(templateValue.visual, version);
+    if (templateValue.kind === "sections" && visual.sections.length === 0) {
+      throw new Error("Il progetto contiene un template senza sezioni.");
+    }
+    ids.add(templateValue.id);
+    names.add(templateValue.name.trim().toLocaleLowerCase("it"));
+    return {
+      id: templateValue.id,
+      name: templateValue.name.trim(),
+      kind: templateValue.kind,
+      visual,
+    };
+  });
 }
 
 function decodeText(data: Uint8Array, label: string) {
@@ -456,8 +504,16 @@ function parseManifest(value: unknown, files: Record<string, Uint8Array>): Hstud
   const images = getImageAssets(value.images, files, value.version);
   const imageIds = new Set(images.map((image) => image.id));
   for (const image of Object.values(visual.sectionImages)) {
-    if (!image || !imageIds.has(image.assetId) || !image.altText.trim()) {
-      throw new Error("Ogni immagine assegnata a una sezione deve esistere e avere un testo alternativo.");
+    if (!image || !imageIds.has(image.assetId)) {
+      throw new Error("Ogni immagine assegnata a una sezione deve esistere.");
+    }
+  }
+  const customTemplates = validateCustomTemplates(value.customTemplates, value.version);
+  for (const template of customTemplates) {
+    for (const image of Object.values(template.visual.sectionImages)) {
+      if (!image || !imageIds.has(image.assetId)) {
+        throw new Error("Un template personale fa riferimento a un'immagine non valida.");
+      }
     }
   }
   const html = getAssetContent(files, value.code.html, "HTML", "files/html/main.html");
@@ -495,6 +551,7 @@ function parseManifest(value: unknown, files: Record<string, Uint8Array>): Hstud
     visual,
     code,
     images,
+    customTemplates,
   };
 }
 
@@ -510,6 +567,7 @@ function createManifest(
     visual: project.visual,
     code: references,
     images,
+    customTemplates: project.customTemplates,
   };
 }
 
@@ -571,6 +629,7 @@ export async function createHstudioArchive(project: HstudioProject) {
     throw new Error("Il progetto supera il limite di 200 immagini.");
   }
   const images = project.images.map(validateImageAsset);
+  const customTemplates = validateCustomTemplates(project.customTemplates, formatVersion);
   const imageIds = new Set<string>();
   const imageNames = new Set<string>();
   for (const image of images) {
@@ -584,8 +643,15 @@ export async function createHstudioArchive(project: HstudioProject) {
   assertUniqueProjectFileNames(project.code, images);
   const imageAssetIds = new Set(images.map((image) => image.id));
   for (const image of Object.values(project.visual.sectionImages)) {
-    if (!image || !imageAssetIds.has(image.assetId) || !image.altText.trim()) {
-      throw new Error("Ogni immagine assegnata a una sezione deve esistere e avere un testo alternativo.");
+    if (!image || !imageAssetIds.has(image.assetId)) {
+      throw new Error("Ogni immagine assegnata a una sezione deve esistere.");
+    }
+  }
+  for (const template of customTemplates) {
+    for (const image of Object.values(template.visual.sectionImages)) {
+      if (!image || !imageAssetIds.has(image.assetId)) {
+        throw new Error("Un template personale fa riferimento a un'immagine non valida.");
+      }
     }
   }
 
@@ -629,7 +695,9 @@ export async function createHstudioArchive(project: HstudioProject) {
   })));
   files.push({
     name: manifestPath,
-    content: JSON.stringify(createManifest({ ...project, images }, references, imageReferences)),
+    content: JSON.stringify(
+      createManifest({ ...project, images, customTemplates }, references, imageReferences),
+    ),
     mimeType: "application/json;charset=utf-8",
   });
   assertArchiveSize(files);

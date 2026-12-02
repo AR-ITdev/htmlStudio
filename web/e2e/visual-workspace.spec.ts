@@ -327,7 +327,7 @@ test("an element text size overrides its section size, including in overlapping 
 
   const heroTitle = page.locator('[data-layer-id="element:hero:title"]');
   const titleToHeadingScale = () => heroTitle.evaluate((element) => {
-    const heading = element.closest("h2");
+    const heading = element.closest("h1, h2");
     if (!heading) throw new Error("Il titolo dell'apertura non è contenuto in un heading.");
     return Number.parseFloat(getComputedStyle(element).fontSize) /
       Number.parseFloat(getComputedStyle(heading).fontSize);
@@ -969,7 +969,7 @@ test("migrates version 9 projects with an empty image library", async ({ page })
     images: unknown[];
     visual: { sectionImages: Record<string, unknown> };
   };
-  expect(migratedManifest.version).toBe(10);
+  expect(migratedManifest.version).toBe(11);
   expect(migratedManifest.images).toEqual([]);
   expect(migratedManifest.visual.sectionImages).toEqual({});
 });
@@ -1291,10 +1291,9 @@ test("imports, assigns, exports, and restores a local image asset", async ({ pag
   await page.getByLabel("Immagine · Apertura · titolo e pulsante").selectOption({ label: "hero.png" });
   await page.getByRole("button", { name: "Esporta progetto" }).click();
   await page.getByRole("button", { name: "Salva progetto modificabile (.hstudio)" }).click();
-  await expect(page.getByText(
-    'Inserisci il testo alternativo per l\'immagine assegnata a "Apertura · titolo e pulsante".',
-    { exact: true },
-  )).toBeVisible();
+  await expect(page.getByRole("button", {
+    name: /Il testo alternativo è vuoto: verifica che l'immagine sia davvero decorativa/,
+  })).toBeVisible();
   await page.getByRole("button", { name: "Aspetto" }).click();
   await page.getByLabel("Testo alternativo · Apertura · titolo e pulsante").fill("Una vista panoramica");
   await expect(page.locator('[data-section-id="hero"] img')).toHaveAttribute("alt", "Una vista panoramica");
@@ -1334,7 +1333,7 @@ test("imports, assigns, exports, and restores a local image asset", async ({ pag
     images: Array<{ id: string; path: string }>;
     visual: { sectionImages: Record<string, { assetId: string; altText: string }> };
   };
-  expect(manifest.version).toBe(10);
+  expect(manifest.version).toBe(11);
   expect(manifest.images).toHaveLength(1);
   expect(manifest.visual.sectionImages.hero.altText).toBe("Una vista panoramica");
   expect(manifest.visual.sectionImages.about.assetId).toBe(manifest.images[0].id);

@@ -27,6 +27,7 @@ import { getOrderedSectionFields } from "@/lib/layer-model";
 type PreviewInput = {
   activity: string;
   content: ProjectContent;
+  metaDescription: string;
   hiddenLayerIds: string[];
   layerTextStyles: LayerTextStyles;
   layout: Layout;
@@ -191,9 +192,10 @@ function createPageMarkup({
       const bodyPlaceholder = values.body?.trim() ? "" : ' data-placeholder="true"';
       const buttonPlaceholder = values.button?.trim() ? "" : ' data-placeholder="true"';
       const buttonPlaceholderClass = values.button?.trim() ? "" : "preview-placeholder";
+      const titleTag = isHero ? "h1" : "h2";
       const titleMarkup = hidden.has(`element:${sectionId}:title`)
         ? ""
-        : `<h2><span data-layer-id="element:${sectionId}:title"${titlePlaceholder}>${escapeHtml(title)}</span></h2>`;
+        : `<${titleTag}><span data-layer-id="element:${sectionId}:title"${titlePlaceholder}>${escapeHtml(title)}</span></${titleTag}>`;
       const bodyMarkup =
         definition.fields.includes("body") && !hidden.has(`element:${sectionId}:body`)
           ? `<p><span data-layer-id="element:${sectionId}:body"${bodyPlaceholder}>${escapeHtml(body)}</span></p>`
@@ -248,7 +250,7 @@ function createLayerTextStyleRules(layerTextStyles: LayerTextStyles) {
   }
 
   if (!overrides.length) return "";
-  const responsiveRules = `.preview-section h2{color:var(--element-text-color,var(--section-text-color,var(--preview-ink)));font-size:calc(clamp(24px,4cqw,38px)*var(--section-font-scale,1))}.preview-hero h2{color:var(--element-text-color,var(--section-text-color,#fff));font-size:calc(clamp(34px,5cqw,56px)*var(--section-font-scale,1))}.preview-section h2 [data-layer-id],.preview-section p [data-layer-id]{color:var(--element-text-color,inherit);font-size:calc(1em*var(--element-font-scale,1))}.preview-section p{color:var(--element-text-color,var(--section-text-color,#73818a));font-size:calc(14px*var(--section-font-scale,1))}.preview-hero p{color:var(--element-text-color,var(--section-text-color,#d4dbe0))}.preview-section button,.preview-section .preview-button{color:var(--element-text-color,var(--section-button-foreground,var(--section-text-color,#192f40)));font-size:calc(12px*var(--element-font-scale,var(--section-font-scale,1)))}.preview-site-header strong{color:var(--element-text-color,var(--preview-ink));font-size:calc(14px*var(--element-font-scale,1))}.preview-site-footer strong{color:var(--element-text-color,var(--preview-ink));font-size:calc(10px*var(--element-font-scale,1))}`;
+  const responsiveRules = `.preview-section h1,.preview-section h2{color:var(--element-text-color,var(--section-text-color,var(--preview-ink)));font-size:calc(clamp(24px,4cqw,38px)*var(--section-font-scale,1))}.preview-hero h1,.preview-hero h2{color:var(--element-text-color,var(--section-text-color,#fff));font-size:calc(clamp(34px,5cqw,56px)*var(--section-font-scale,1))}.preview-section h1 [data-layer-id],.preview-section h2 [data-layer-id],.preview-section p [data-layer-id]{color:var(--element-text-color,inherit);font-size:calc(1em*var(--element-font-scale,1))}.preview-section p{color:var(--element-text-color,var(--section-text-color,#73818a));font-size:calc(14px*var(--section-font-scale,1))}.preview-hero p{color:var(--element-text-color,var(--section-text-color,#d4dbe0))}.preview-section button,.preview-section .preview-button{color:var(--element-text-color,var(--section-button-foreground,var(--section-text-color,#192f40)));font-size:calc(12px*var(--element-font-scale,var(--section-font-scale,1)))}.preview-site-header strong{color:var(--element-text-color,var(--preview-ink));font-size:calc(14px*var(--element-font-scale,1))}.preview-site-footer strong{color:var(--element-text-color,var(--preview-ink));font-size:calc(10px*var(--element-font-scale,1))}`;
   return `${overrides.join("")}${responsiveRules}`;
 }
 
@@ -325,7 +327,9 @@ body{container-type:inline-size;margin:0;color:#263d4a;background:var(--preview-
 .preview-empty p{color:#73818a}
 @media(max-width:760px){.preview-site-header,.preview-site-footer{padding-inline:14px}.preview-site-header nav{gap:8px;font-size:9px}.preview-content{padding:12px}.preview-section{min-height:145px;padding:18px}.preview-hero{min-height:220px;padding:24px}}`;
   const backgroundRules = `[data-section-background="paper"]{background:var(--preview-paper);--section-text-color:var(--preview-ink);--section-button-background:var(--preview-accent);--section-button-foreground:var(--preview-ink)}[data-section-background="paper"] .preview-section-kicker{color:var(--preview-ink)}[data-section-background="ink"]{background:var(--preview-ink);--section-text-color:#fff;--section-button-background:var(--preview-accent);--section-button-foreground:var(--preview-ink)}[data-section-background="ink"] .preview-section-kicker{color:var(--preview-accent)}[data-section-background="accent"]{background:var(--preview-accent);--section-text-color:var(--preview-ink);--section-button-background:var(--preview-paper);--section-button-foreground:var(--preview-ink)}[data-section-background="accent"] .preview-section-kicker{color:var(--preview-ink)}`;
-  return `${css}${imageRules}${backgroundRules}${createResponsiveSectionStyleCss(input.sectionAlignments, input.sectionSpacings)}${createLayerTextStyleRules(input.layerTextStyles)}`;
+  const headingRules =
+    ".preview-section h1{max-width:90%;margin:8px 0 0;color:var(--element-text-color,var(--section-text-color,var(--preview-ink)));font-family:Georgia,serif;font-size:clamp(24px,4cqw,38px);font-weight:500;letter-spacing:-.04em;line-height:1.12}.preview-hero h1{max-width:700px;color:var(--element-text-color,var(--section-text-color,#fff));font-size:clamp(34px,5cqw,56px)}";
+  return `${css}${imageRules}${backgroundRules}${headingRules}${createResponsiveSectionStyleCss(input.sectionAlignments, input.sectionSpacings)}${createLayerTextStyleRules(input.layerTextStyles)}`;
 }
 
 function ensureDocument(html: string) {
@@ -381,6 +385,7 @@ export function createEditableCode(input: PreviewInput): EditableCode {
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>${escapeHtml(page.brand)}</title>
+    <meta name="description" content="${escapeHtml(input.metaDescription.trim())}">
   </head>
   <body>
     ${page.markup}

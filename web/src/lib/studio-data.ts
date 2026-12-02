@@ -97,6 +97,7 @@ export type Device = "desktop" | "tablet" | "phone";
 export type VisualEditorState = {
   activity: ActivityId | "";
   startMode: StartMode;
+  metaDescription: string;
   sections: SectionId[];
   hiddenLayerIds: string[];
   lockedLayerIds: string[];
