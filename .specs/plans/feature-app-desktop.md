@@ -39,7 +39,7 @@ Applicazione desktop locale coerente con i flussi e i formati del prodotto web, 
 
 ## Status
 
-[ ] Non iniziata
+[~] Implementata e verificata localmente su Windows; CI Linux/macOS ancora da eseguire.
 
 ## Riferimenti
 
