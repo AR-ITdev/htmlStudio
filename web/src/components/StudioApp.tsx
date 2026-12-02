@@ -372,6 +372,15 @@ export function StudioApp() {
   );
   const previewWidth =
     device === "desktop" ? "min(100%, 980px)" : device === "tablet" ? "min(100%, 720px)" : "min(100%, 390px)";
+  const missingContentCount =
+    (content.brand.trim() ? 0 : 1) +
+    sections.reduce(
+      (count, sectionId) =>
+        count + sectionDefinitions[sectionId].fields.filter(
+          (field) => !content.sections[sectionId]?.[field]?.trim(),
+        ).length,
+      0,
+    );
 
   const markUnsaved = useCallback(() => {
     setHasUnsavedChanges(true);
@@ -1209,6 +1218,13 @@ export function StudioApp() {
               <section aria-labelledby="export-panel-title">
                 <h3 id="export-panel-title">File del progetto</h3>
                 <p className={styles.panelHint}>L&apos;esportazione viene preparata nel browser. Scarica i file singolarmente o come archivio ZIP.</p>
+                {!codeMode && (missingContentCount > 0 || sections.length === 0) && (
+                  <p className={styles.panelHint} role="status">
+                    {sections.length === 0
+                      ? "La pagina non contiene sezioni: il sito esportato mostrerà un messaggio provvisorio."
+                      : `${missingContentCount} ${missingContentCount === 1 ? "contenuto non è stato compilato" : "contenuti non sono stati compilati"}: il sito esportato mostrerà testi provvisori.`}
+                  </p>
+                )}
                 <ul className={styles.exportList}>
                   {exportFiles.map((file) => (
                     <li key={file.name}>

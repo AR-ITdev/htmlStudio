@@ -60,6 +60,8 @@ La modalità avanzata consente di lavorare direttamente con HTML, CSS e JavaScri
 - L'utente può scaricare un archivio ZIP contenente il progetto generato.
 - I file esportati sono statici e non dipendono dall'applicazione per essere visualizzati.
 - L'archivio ZIP viene generato nel browser con `fflate`, senza inviare i contenuti a servizi esterni.
+- L'HTML generato dall'editor visuale include il meta viewport per l'adattamento ai dispositivi mobili; il codice HTML importato non viene modificato a questo scopo.
+- Prima dell'esportazione visuale, l'editor segnala i contenuti non compilati e le pagine prive di sezioni, che verrebbero esportati con testi provvisori. L'avviso non blocca il download.
 
 ## Criteri di accettazione
 
@@ -94,6 +96,7 @@ Nessuna decisione aperta per il perimetro attualmente implementato.
 Le seguenti funzioni sono approvate per fasi successive e non fanno ancora parte del comportamento disponibile:
 
 - livelli responsive con modifica singola e multi-selezione; le modifiche bulk riguardano solo proprietà visuali condivisibili e non sostituiscono i contenuti unici;
+- fedeltà completa tra anteprima ed export mediante regole di rendering condivise e verifica a larghezze differenti;
 - controlli contestuali per link, immagini, sfondi e spaziatura;
 - salvataggio e apertura espliciti del progetto editor in formato `.hstudio`;
 - libreria di immagini e risorse locali;
