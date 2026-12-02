@@ -128,7 +128,7 @@ test("keeps static ZIP exports visually aligned with the canvas across palettes 
   try {
     for (const palette of palettes) {
       for (const spacing of spacingModes) {
-        await page.getByRole("button", { name: "Aspetto" }).click();
+        await page.getByRole("button", { name: "Aspetto", exact: true }).click();
         await page.getByRole("button", { name: palette }).click();
         await page.getByRole("group", { name: "Spaziatura della pagina" })
           .getByRole("button", { name: spacing, exact: true })
@@ -203,7 +203,7 @@ test("preserves individual text styles in the static export", async ({ page, con
       exact: true,
     })
     .click();
-  await page.getByRole("button", { name: "Aspetto" }).click();
+  await page.getByRole("button", { name: "Aspetto", exact: true }).click();
   await page.getByRole("group", { name: "Colore del testo" })
     .getByRole("button", { name: "Accento" })
     .click();

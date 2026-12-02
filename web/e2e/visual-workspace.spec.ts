@@ -54,6 +54,50 @@ test("commits inline text edits to the project source", async ({ page }) => {
   await expect(page.getByLabel("HTML · index.html")).toHaveValue(/Titolo aggiornato inline/);
 });
 
+test("guides users through the no-code editing path", async ({ page }) => {
+  await page.goto("/studio");
+
+  const guide = page.getByRole("navigation", { name: "Passaggi del percorso consigliato" });
+  await expect(guide).toBeVisible();
+  await guide.getByRole("button", { name: "1. Scegli attività" }).click();
+  await expect(page.getByRole("complementary", { name: "Attività" })).toBeVisible();
+
+  await guide.getByRole("button", { name: "2. Imposta la struttura" }).click();
+  await expect(page.getByRole("complementary", { name: "Struttura" })).toBeVisible();
+
+  await guide.getByRole("button", { name: "3. Modifica i contenuti" }).click();
+  await expect(page.locator('main[aria-label="Workspace visuale"] [role="textbox"]').first()).toBeFocused();
+
+  await guide.getByRole("button", { name: "4. Personalizza l'aspetto" }).click();
+  await expect(page.getByRole("complementary", { name: "Aspetto" })).toBeVisible();
+
+  await guide.getByRole("button", { name: "5. Verifica l'anteprima" }).click();
+  await expect(page.getByRole("button", { name: "Anteprima telefono" })).toHaveAttribute("aria-pressed", "true");
+
+  await guide.getByRole("button", { name: "6. Salva o esporta" }).click();
+  await expect(page.getByRole("complementary", { name: "Esporta progetto" })).toBeVisible();
+});
+
+test("keeps the no-code path usable at narrow viewport widths", async ({ page }) => {
+  await page.goto("/studio");
+  const guide = page.locator('[aria-labelledby="guided-path-title"]');
+
+  for (const [width, expectedColumns] of [[320, 2], [390, 2], [768, 3], [1024, 6]] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    const layout = await guide.evaluate((element) => {
+      const steps = element.querySelector("ol");
+      if (!steps) throw new Error("I passaggi della guida non sono presenti.");
+      return {
+        hasHorizontalOverflow: element.scrollWidth > element.clientWidth,
+        columns: getComputedStyle(steps).gridTemplateColumns.split(" ").length,
+      };
+    });
+
+    expect(layout.hasHorizontalOverflow).toBe(false);
+    expect(layout.columns).toBe(expectedColumns);
+  }
+});
+
 test("undoes and redoes inline edits with toolbar buttons and keyboard shortcuts", async ({ page }) => {
   await page.goto("/studio");
 
@@ -61,7 +105,7 @@ test("undoes and redoes inline edits with toolbar buttons and keyboard shortcuts
   const originalTitle = await title.textContent();
   await title.click();
   await page.keyboard.insertText("Titolo con cronologia");
-  await page.getByRole("button", { name: "Struttura" }).click();
+  await page.getByRole("button", { name: "Struttura", exact: true }).click();
   await expect(title).toHaveText("Titolo con cronologia");
 
   await page.getByRole("button", { name: "Annulla" }).click();
@@ -77,7 +121,7 @@ test("undoes and redoes inline edits with toolbar buttons and keyboard shortcuts
 
 test("undoes and redoes structural changes", async ({ page }) => {
   await page.goto("/studio");
-  await page.getByRole("button", { name: "Struttura" }).click();
+  await page.getByRole("button", { name: "Struttura", exact: true }).click();
   await page.getByRole("button", { name: "Pagina vuota" }).click();
   await expect(page.locator("[data-section-id]")).toHaveCount(0);
 
@@ -89,7 +133,7 @@ test("undoes and redoes structural changes", async ({ page }) => {
 
 test("adds a base section to a blank page and exposes contextual actions", async ({ page }) => {
   await page.goto("/studio");
-  await page.getByRole("button", { name: "Struttura" }).click();
+  await page.getByRole("button", { name: "Struttura", exact: true }).click();
   await page.getByRole("button", { name: "Pagina vuota" }).click();
   await page.getByRole("button", { name: "Apertura · titolo e pulsante" }).click();
 
@@ -166,7 +210,7 @@ test("selects multiple sections, reports mixed alignment, and persists bulk chan
   const layers = page.getByRole("complementary", { name: "Livelli" });
   const aboutLayer = layers.getByRole("button", { name: "Presentazione dell'attività", exact: true });
   await aboutLayer.click();
-  await page.getByRole("button", { name: "Aspetto" }).click();
+  await page.getByRole("button", { name: "Aspetto", exact: true }).click();
 
   const alignmentGroup = page.getByRole("group", { name: "Allineamento delle sezioni" });
   await alignmentGroup.getByRole("button", { name: "Centro" }).click();
@@ -180,7 +224,7 @@ test("selects multiple sections, reports mixed alignment, and persists bulk chan
   await expect(currentLayers.getByRole("button", { name: "Servizi o prodotti", exact: true }))
     .toHaveAttribute("aria-pressed", "true");
 
-  await page.getByRole("button", { name: "Aspetto" }).click();
+  await page.getByRole("button", { name: "Aspetto", exact: true }).click();
   await expect(page.getByText(
     "Valori misti nelle sezioni selezionate. Scegli un allineamento per uniformarle.",
   )).toBeVisible();
@@ -225,7 +269,7 @@ test("shows only compatible controls for mixed layers and persists their text st
   });
   await heroTitleLayer.click();
 
-  await page.getByRole("button", { name: "Aspetto" }).click();
+  await page.getByRole("button", { name: "Aspetto", exact: true }).click();
   await page.getByRole("group", { name: "Colore del testo" })
     .getByRole("button", { name: "Accento" })
     .click();
@@ -238,7 +282,7 @@ test("shows only compatible controls for mixed layers and persists their text st
     .click({ modifiers: ["ControlOrMeta"] });
   await layers.getByRole("button", { name: "Testo · Servizi o prodotti", exact: true })
     .click({ modifiers: ["ControlOrMeta"] });
-  await page.getByRole("button", { name: "Aspetto" }).click();
+  await page.getByRole("button", { name: "Aspetto", exact: true }).click();
 
   const colorGroup = page.getByRole("group", { name: "Colore del testo" });
   const sizeGroup = page.getByRole("group", { name: "Dimensione del testo" });
@@ -321,7 +365,7 @@ test("an element text size overrides its section size, including in overlapping 
   });
 
   await heroSectionLayer.click();
-  await page.getByRole("button", { name: "Aspetto" }).click();
+  await page.getByRole("button", { name: "Aspetto", exact: true }).click();
   const sizeGroup = page.getByRole("group", { name: "Dimensione del testo" });
   await sizeGroup.getByRole("button", { name: "Grande" }).click();
 
@@ -336,7 +380,7 @@ test("an element text size overrides its section size, including in overlapping 
 
   await page.getByRole("button", { name: "Livelli" }).click();
   await heroTitleLayer.click();
-  await page.getByRole("button", { name: "Aspetto" }).click();
+  await page.getByRole("button", { name: "Aspetto", exact: true }).click();
   await page.getByRole("group", { name: "Dimensione del testo" })
     .getByRole("button", { name: "Piccola" })
     .click();
@@ -344,7 +388,7 @@ test("an element text size overrides its section size, including in overlapping 
 
   await page.getByRole("button", { name: "Livelli" }).click();
   await heroSectionLayer.click({ modifiers: ["ControlOrMeta"] });
-  await page.getByRole("button", { name: "Aspetto" }).click();
+  await page.getByRole("button", { name: "Aspetto", exact: true }).click();
   await expect(page.getByText(
     "Valori misti per la dimensione del testo. Scegli una dimensione per uniformarli.",
   )).toBeVisible();
@@ -366,7 +410,7 @@ test("overrides section alignment per device, inherits, resets, and exports resp
     .click();
 
   await page.getByRole("button", { name: "Anteprima tablet" }).click();
-  await page.getByRole("button", { name: "Aspetto" }).click();
+  await page.getByRole("button", { name: "Aspetto", exact: true }).click();
   const alignmentGroup = page.getByRole("group", { name: "Allineamento delle sezioni" });
   await expect(page.getByText(
     "Valore ereditato da un formato più ampio. Modifica per creare un override.",
@@ -408,7 +452,7 @@ test("overrides section alignment per device, inherits, resets, and exports resp
   await page.getByRole("complementary", { name: "Livelli" })
     .getByRole("button", { name: "Presentazione dell'attività", exact: true })
     .click();
-  await page.getByRole("button", { name: "Aspetto" }).click();
+  await page.getByRole("button", { name: "Aspetto", exact: true }).click();
   await page.getByRole("button", { name: "Ripristina valore ereditato" }).click();
   await expect(page.locator('[data-section-id="about"]')).toHaveCSS("text-align", "center");
   await page.getByRole("button", { name: "Annulla" }).click();
@@ -426,7 +470,7 @@ test("applies responsive spacing to multiple sections and persists it", async ({
   await layers.getByRole("button", { name: "Apertura · titolo e pulsante", exact: true })
     .click({ modifiers: ["ControlOrMeta"] });
 
-  await page.getByRole("button", { name: "Aspetto" }).click();
+  await page.getByRole("button", { name: "Aspetto", exact: true }).click();
   const spacingGroup = page.getByRole("group", { name: "Spaziatura interna delle sezioni" });
   await expect(page.getByText(
     "Valori di spaziatura misti nelle sezioni selezionate. Scegli un valore per uniformarle.",
@@ -471,7 +515,7 @@ test("applies responsive spacing to multiple sections and persists it", async ({
   await restoredLayers.getByRole("button", { name: "Presentazione dell'attività", exact: true }).click();
   await restoredLayers.getByRole("button", { name: "Apertura · titolo e pulsante", exact: true })
     .click({ modifiers: ["ControlOrMeta"] });
-  await page.getByRole("button", { name: "Aspetto" }).click();
+  await page.getByRole("button", { name: "Aspetto", exact: true }).click();
   await page.getByRole("button", { name: "Ripristina spaziatura ereditata" }).click();
   await expect(page.locator('[data-section-id="about"]')).toHaveCSS("padding-top", "28px");
   await page.getByRole("button", { name: "Annulla" }).click();
@@ -612,7 +656,7 @@ test("locks a section and descendants, preserves visibility controls, and persis
   await expect(title).toHaveAttribute("aria-readonly", "true");
 
   await layers.getByRole("button", { name: sectionLabel, exact: true }).click();
-  await page.getByRole("button", { name: "Aspetto" }).click();
+  await page.getByRole("button", { name: "Aspetto", exact: true }).click();
   await expect(page.getByText(
     "Sblocca i livelli selezionati dal pannello Livelli per modificarne contenuti e proprietà.",
   )).toBeVisible();
@@ -727,7 +771,7 @@ test("opens version 2 .hstudio projects with hidden layers and default alignment
   await expect(page.getByRole("complementary", { name: "Livelli" })
     .getByRole("button", { name: "Mostra Apertura · titolo e pulsante" }))
     .toBeVisible();
-  await page.getByRole("button", { name: "Aspetto" }).click();
+  await page.getByRole("button", { name: "Aspetto", exact: true }).click();
   await page.getByRole("button", { name: "Livelli" }).click();
   await page.getByRole("complementary", { name: "Livelli" })
     .getByRole("button", { name: "Mostra Apertura · titolo e pulsante" })
@@ -907,7 +951,7 @@ test("migrates version 6 projects with default layer text styles", async ({ page
   await page.getByRole("complementary", { name: "Livelli" })
     .getByRole("button", { name: "Presentazione dell'attività", exact: true })
     .click();
-  await page.getByRole("button", { name: "Aspetto" }).click();
+  await page.getByRole("button", { name: "Aspetto", exact: true }).click();
   await expect(page.getByRole("group", { name: "Colore del testo" })
     .getByRole("button", { name: "Eredita" }))
     .toHaveAttribute("aria-pressed", "true");
@@ -1066,7 +1110,7 @@ test("edits contextual section backgrounds and button links and persists them in
   await layers.getByRole("button", { name: "Presentazione dell'attività", exact: true }).click();
   await layers.getByRole("button", { name: "Servizi o prodotti", exact: true })
     .click({ modifiers: ["ControlOrMeta"] });
-  await page.getByRole("button", { name: "Aspetto" }).click();
+  await page.getByRole("button", { name: "Aspetto", exact: true }).click();
 
   const backgroundGroup = page.getByRole("group", { name: "Sfondo delle sezioni" });
   await backgroundGroup.getByRole("button", { name: "Scuro" }).click();
@@ -1077,7 +1121,7 @@ test("edits contextual section backgrounds and button links and persists them in
   await page.getByRole("button", { name: "Livelli" }).click();
   await layers.getByRole("button", { name: "Testo del pulsante · Apertura · titolo e pulsante", exact: true })
     .click();
-  await page.getByRole("button", { name: "Aspetto" }).click();
+  await page.getByRole("button", { name: "Aspetto", exact: true }).click();
   const destination = page.getByRole("textbox", { name: "Destinazione del pulsante" });
   await destination.fill("javascript:alert(1)");
   await expect(page.locator("#button-link-error")).toHaveText(
@@ -1093,8 +1137,12 @@ test("edits contextual section backgrounds and button links and persists them in
   await expect(previewLink).toHaveAttribute("href", "https://example.test/reserve");
   await expect(previewLink).toHaveAttribute("target", "_blank");
   await expect(previewLink).toHaveAttribute("rel", "noopener noreferrer");
-
+  const editorUrl = page.url();
+  await previewLink.evaluate((element: HTMLAnchorElement) => element.click());
+  await expect(page).toHaveURL(editorUrl);
+  await expect(previewLink).toHaveAttribute("href", "https://example.test/reserve");
   await page.getByRole("button", { name: "Esporta progetto" }).click();
+  await expect(previewLink).toHaveAttribute("href", "https://example.test/reserve");
   const projectPromise = page.waitForEvent("download");
   await page.getByRole("button", { name: "Salva progetto modificabile (.hstudio)" }).click();
   const project = await projectPromise;
@@ -1116,6 +1164,16 @@ test("edits contextual section backgrounds and button links and persists them in
     buffer: projectBytes,
   });
 
+  await expect(page.getByRole("status").filter({
+    hasText: `Progetto "${project.suggestedFilename()}" aperto.`,
+  })).toBeVisible();
+  await page.getByRole("button", { name: "Livelli" }).click();
+  await page.getByRole("complementary", { name: "Livelli" })
+    .getByRole("button", { name: "Testo del pulsante · Apertura · titolo e pulsante", exact: true })
+    .click();
+  await page.getByRole("button", { name: "Aspetto", exact: true }).click();
+  await expect(page.getByRole("textbox", { name: "Destinazione del pulsante" }))
+    .toHaveValue("https://example.test/reserve");
   await expect(page.locator('[data-section-id="about"]')).toHaveAttribute("data-section-background", "ink");
   await expect(page.locator('[data-section-id="services"]')).toHaveAttribute("data-section-background", "ink");
   await expect(page.locator('a[data-layer-id="element:hero:button"]')).toHaveAttribute("target", "_blank");
@@ -1129,6 +1187,7 @@ test("edits contextual section backgrounds and button links and persists them in
 });
 
 test("reorders page sections by dragging in the canvas", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto("/studio");
 
   await page.getByRole("button", { name: "Trascina per riordinare Apertura · titolo e pulsante" })
@@ -1142,7 +1201,7 @@ test("reorders page sections by dragging in the canvas", async ({ page }) => {
 
 test("reorders page sections from the structure panel using the keyboard", async ({ page }) => {
   await page.goto("/studio");
-  await page.getByRole("button", { name: "Struttura" }).click();
+  await page.getByRole("button", { name: "Struttura", exact: true }).click();
 
   const moveAboutUp = page.getByRole("button", {
     name: "Sposta Presentazione dell'attività in alto",
@@ -1176,7 +1235,7 @@ test("imports a project dropped onto the workspace", async ({ page }) => {
 
 test("does not carry visual history across a successful project import", async ({ page }) => {
   await page.goto("/studio");
-  await page.getByRole("button", { name: "Struttura" }).click();
+  await page.getByRole("button", { name: "Struttura", exact: true }).click();
   await page.getByRole("button", { name: "Pagina vuota" }).click();
   await expect(page.getByRole("button", { name: "Annulla" })).toBeEnabled();
 
@@ -1210,7 +1269,7 @@ test("saves and restores the editable project separately from the static ZIP", a
   const title = page.getByRole("textbox", { name: "Titolo · Apertura · titolo e pulsante" });
   await title.click();
   await page.keyboard.insertText("Titolo salvato nel progetto");
-  await page.getByRole("button", { name: "Aspetto" }).click();
+  await page.getByRole("button", { name: "Aspetto", exact: true }).click();
   await page.getByRole("button", { name: "Seleziona palette oliva" }).click();
   await page.getByRole("button", { name: "Esporta progetto" }).click();
 
@@ -1237,7 +1296,7 @@ test("saves and restores the editable project separately from the static ZIP", a
 
   await title.click();
   await expect(title).toHaveText("Titolo salvato nel progetto");
-  await page.getByRole("button", { name: "Aspetto" }).click();
+  await page.getByRole("button", { name: "Aspetto", exact: true }).click();
   await expect(page.getByRole("button", { name: "Seleziona palette oliva" })).toHaveAttribute("aria-pressed", "true");
 });
 
@@ -1287,7 +1346,7 @@ test("imports, assigns, exports, and restores a local image asset", async ({ pag
   await page.getByRole("button", { name: "Livelli" }).click();
   const layers = page.getByRole("complementary", { name: "Livelli" });
   await layers.getByRole("button", { name: "Apertura · titolo e pulsante", exact: true }).click();
-  await page.getByRole("button", { name: "Aspetto" }).click();
+  await page.getByRole("button", { name: "Aspetto", exact: true }).click();
   await page.getByLabel("Immagine · Apertura · titolo e pulsante").selectOption({ label: "hero.png" });
   await page.getByRole("button", { name: "Esporta progetto" }).click();
   await page.getByRole("button", { name: "Salva progetto modificabile (.hstudio)" }).click();
@@ -1295,7 +1354,7 @@ test("imports, assigns, exports, and restores a local image asset", async ({ pag
     'Inserisci il testo alternativo per l\'immagine assegnata a "Apertura · titolo e pulsante".',
     { exact: true },
   )).toBeVisible();
-  await page.getByRole("button", { name: "Aspetto" }).click();
+  await page.getByRole("button", { name: "Aspetto", exact: true }).click();
   await page.getByLabel("Testo alternativo · Apertura · titolo e pulsante").fill("Una vista panoramica");
   await expect(page.locator('[data-section-id="hero"] img')).toHaveAttribute("alt", "Una vista panoramica");
 
@@ -1303,7 +1362,7 @@ test("imports, assigns, exports, and restores a local image asset", async ({ pag
   await page.getByRole("complementary", { name: "Livelli" })
     .getByRole("button", { name: "Presentazione dell'attività", exact: true })
     .click();
-  await page.getByRole("button", { name: "Aspetto" }).click();
+  await page.getByRole("button", { name: "Aspetto", exact: true }).click();
   await page.getByLabel("Immagine · Presentazione dell'attività").selectOption({ label: "hero.png" });
   await page.getByLabel("Testo alternativo · Presentazione dell'attività").fill("La stessa immagine riutilizzata");
   await expect(page.locator('[data-section-id="about"] img')).toHaveAttribute("alt", "La stessa immagine riutilizzata");
@@ -1797,7 +1856,8 @@ test("rejects a .hstudio archive with more than 10,000 entries", async ({ page }
 test("warns about unfinished content and exports a mobile-ready document", async ({ page, context }) => {
   await page.goto("/studio");
   await page.getByRole("button", { name: "Esporta progetto" }).click();
-  await expect(page.getByText(/contenuti non sono stati compilati/)).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: /contenuti non sono stati compilati/ }).first())
+    .toBeVisible();
 
   const htmlDownload = page.waitForEvent("download");
   await page.getByRole("listitem").filter({ hasText: "index.html" }).getByRole("button", { name: "Scarica" }).click();
@@ -1837,10 +1897,11 @@ test("updates export warnings when content is completed or the page is empty", a
 
   await page.getByRole("button", { name: "Esporta progetto" }).click();
   await expect(page.getByText(/il sito esportato mostrerà testi provvisori/)).toHaveCount(0);
-  await page.getByRole("button", { name: "Struttura" }).click();
+  await page.getByRole("button", { name: "Struttura", exact: true }).click();
   await page.getByRole("button", { name: "Pagina vuota" }).click();
   await page.getByRole("button", { name: "Esporta progetto" }).click();
-  await expect(page.getByText(/La pagina non contiene sezioni/)).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: /La pagina non contiene sezioni/ }).first())
+    .toBeVisible();
 });
 
 test("does not add a viewport to an imported HTML document", async ({ page }) => {

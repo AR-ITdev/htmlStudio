@@ -4,6 +4,8 @@
 
 Estendere il workspace visuale con cronologia, modifica delle proprietà, gestione delle risorse e strumenti di qualità, mantenendo elaborazione locale e anteprima sicura. Le fasi sono separate dal PR #8 e dalle sue modifiche.
 
+Le integrazioni proposte per il secondo passo, i criteri di verifica e le decisioni ancora da confermare sono raccolti in [editor-second-step.md](../specs/editor-second-step.md). Il documento non anticipa l'implementazione né modifica le decisioni approvate sotto.
+
 ## Decisioni approvate
 
 - Il progetto dell'editor si salva e si riapre esplicitamente come `.hstudio`: un archivio ZIP con manifest JSON e risorse, distinto dallo ZIP statico del sito.
