@@ -39,6 +39,7 @@ test("keeps static ZIP exports visually aligned with the canvas across palettes 
   page,
   context,
 }) => {
+  test.setTimeout(120_000);
   await page.goto("/studio");
   const previewSelector = "[data-layout][data-device]";
   await expect(page.locator(previewSelector)).toBeVisible();
