@@ -44,7 +44,8 @@
 }
 
 .toolbarActions,
-.deviceTools {
+.deviceTools,
+.historyTools {
   display: flex;
   align-items: center;
   gap: 4px;
@@ -985,7 +986,8 @@
   }
 
   .toolbarActions,
-  .deviceTools {
+  .deviceTools,
+  .historyTools {
     gap: 1px;
   }
 

@@ -53,3 +53,36 @@ Il prototipo iniziale è separato dalla web app definitiva ed è realizzato con 
 - [index.html](./index.html)
 - [studio.html](./studio.html)
 - [README dell'app web](./web/README.md)
+
+# ADR-002 — File progetto locale `.hstudio`
+
+## Stato
+
+Approvato dall'utente il 2026-12-01; implementazione pianificata nelle issue #9–#14.
+
+## Contesto
+
+Il workspace visuale permette di esportare il sito come HTML/CSS/JavaScript e ZIP statico, ma questo output non conserva tutti i dati strutturati necessari per riaprire il lavoro nell'editor. La prossima evoluzione deve inoltre poter conservare risorse locali e template senza introdurre un servizio di archiviazione.
+
+## Decisioni approvate
+
+1. Il progetto modificabile viene salvato e riaperto esplicitamente tramite un archivio locale `.hstudio`, distinto dallo ZIP del sito esportato.
+2. L'archivio contiene un manifest JSON e le risorse locali del progetto; il manifest è versionato. Schema e regole di compatibilità saranno definiti nella issue #10.
+3. Apertura, modifica e salvataggio restano nel browser. Non sono introdotti cloud, backend o autosalvataggio nel browser.
+4. Le immagini supportate sono PNG, JPEG, WebP e GIF. SVG è ammesso solo dopo sanitizzazione.
+5. I limiti approvati sono 20 MB per risorsa e 100 MB per progetto. Il calcolo delle dimensioni compresse/decompresse deve essere specificato prima dell'implementazione.
+6. La preview continua a non caricare risorse esterne e a trattare gli input importati come non attendibili.
+
+## Alternative considerate
+
+- **Riutilizzare lo ZIP statico del sito:** non scelto, perché non conserva lo stato strutturato dell'editor.
+- **Un JSON con risorse incorporate in Base64:** non scelto, perché aumenta la dimensione e non è adatto alla gestione di più asset.
+- **Salvataggio automatico locale o cloud:** non scelto; il salvataggio resta esplicito e i progetti non vengono inviati a server.
+- **Importare ZIP generici:** non scelto; l'app accetterà il formato progetto definito e ne validerà struttura e contenuti.
+
+## Conseguenze
+
+- La issue #10 deve definire manifest, versione, percorsi interni e validazione del pacchetto.
+- La gestione degli asset deve applicare i limiti di dimensione e includere test per input corrotti, riferimenti esterni e SVG non sicuri.
+- Lo ZIP statico di esportazione e il pacchetto `.hstudio` restano flussi distinti.
+- Le funzioni approvate sono suddivise nella roadmap in `.specs/plans/feature-editor-enhancements-roadmap.md`.

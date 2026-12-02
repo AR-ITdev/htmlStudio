@@ -2,8 +2,10 @@
 
 import Link from "next/link";
 import {
+  useCallback,
   useEffect,
   useMemo,
+  useReducer,
   useRef,
   useState,
   type ChangeEvent,
@@ -42,10 +44,30 @@ import styles from "./StudioApp.module.css";
 
 type Panel = "activity" | "structure" | "appearance" | "code" | "export";
 type StartMode = "suggested" | "blank";
+type VisualEditorState = {
+  activity: ActivityId | "";
+  startMode: StartMode;
+  sections: SectionId[];
+  content: ProjectContent;
+  theme: Theme;
+  layout: Layout;
+};
+type EditorHistoryState = {
+  past: VisualEditorState[];
+  present: VisualEditorState;
+  future: VisualEditorState[];
+};
+type EditorHistoryAction =
+  | { type: "commit"; next: VisualEditorState }
+  | { type: "undo" }
+  | { type: "redo" }
+  | { type: "reset" };
 type IconName =
   | "activity"
   | "sections"
   | "appearance"
+  | "undo"
+  | "redo"
   | "code"
   | "import"
   | "export"
@@ -58,6 +80,52 @@ type IconName =
   | "down"
   | "remove"
   | "grip";
+
+const maxHistoryEntries = 50;
+const initialVisualEditorState: VisualEditorState = {
+  activity: "",
+  startMode: "suggested",
+  sections: [...suggestedSections],
+  content: { brand: "", sections: {} },
+  theme: "navy",
+  layout: "spacious",
+};
+const initialEditorHistoryState: EditorHistoryState = {
+  past: [],
+  present: initialVisualEditorState,
+  future: [],
+};
+
+function editorHistoryReducer(state: EditorHistoryState, action: EditorHistoryAction): EditorHistoryState {
+  switch (action.type) {
+    case "commit":
+      return {
+        past: [...state.past, state.present].slice(-maxHistoryEntries),
+        present: action.next,
+        future: [],
+      };
+    case "undo": {
+      if (!state.past.length) return state;
+      const previous = state.past[state.past.length - 1];
+      return {
+        past: state.past.slice(0, -1),
+        present: previous,
+        future: [state.present, ...state.future].slice(0, maxHistoryEntries),
+      };
+    }
+    case "redo": {
+      if (!state.future.length) return state;
+      const [next, ...future] = state.future;
+      return {
+        past: [...state.past, state.present].slice(-maxHistoryEntries),
+        present: next,
+        future,
+      };
+    }
+    case "reset":
+      return { past: [], present: state.present, future: [] };
+  }
+}
 
 const themes: { id: Theme; label: string; colors: string[]; accessibleLabel: string }[] = [
   { id: "navy", label: "Blu e oro", colors: ["#24465b", "#f2c94c", "#fbfaf6"], accessibleLabel: "Seleziona palette blu e oro" },
@@ -95,6 +163,10 @@ function Icon({ name }: { name: IconName }) {
       return <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5h11M9 12h11M9 19h11" /><circle cx="4" cy="5" r="1" /><circle cx="4" cy="12" r="1" /><circle cx="4" cy="19" r="1" /></svg>;
     case "appearance":
       return <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18h1.4a2 2 0 0 0 1.4-3.4 1.8 1.8 0 0 1 1.3-3.1H18a3 3 0 0 0 3-3c0-4.7-4-8.5-9-8.5Z" /><circle cx="7.5" cy="10" r="1" /><circle cx="11" cy="6.8" r="1" /><circle cx="16" cy="8" r="1" /></svg>;
+    case "undo":
+      return <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 14-5-5 5-5M4 9h9a7 7 0 0 1 0 14h-2" /></svg>;
+    case "redo":
+      return <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 4 5 5-5 5M20 9h-9a7 7 0 0 0 0 14h2" /></svg>;
     case "code":
       return <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 7-5 5 5 5M16 7l5 5-5 5M14 4l-4 16" /></svg>;
     case "import":
@@ -129,6 +201,7 @@ function IconButton({
   pressed,
   disabled = false,
   className,
+  shortcuts,
 }: {
   name: IconName;
   label: string;
@@ -136,6 +209,7 @@ function IconButton({
   pressed?: boolean;
   disabled?: boolean;
   className?: string;
+  shortcuts?: string;
 }) {
   return (
     <button
@@ -143,6 +217,7 @@ function IconButton({
       type="button"
       aria-label={label}
       aria-pressed={pressed}
+      aria-keyshortcuts={shortcuts}
       title={label}
       disabled={disabled}
       onClick={onClick}
@@ -241,14 +316,12 @@ function getSectionValues(content: ProjectContent, sectionId: SectionId) {
 }
 
 export function StudioApp() {
-  const [activity, setActivity] = useState<ActivityId | "">("");
+  const [visualHistory, dispatchVisualHistory] = useReducer(editorHistoryReducer, initialEditorHistoryState);
+  const { activity, startMode, sections, content, theme, layout } = visualHistory.present;
+  const canUndo = visualHistory.past.length > 0;
+  const canRedo = visualHistory.future.length > 0;
   const [search, setSearch] = useState("");
   const [activePanel, setActivePanel] = useState<Panel | null>(null);
-  const [startMode, setStartMode] = useState<StartMode>("suggested");
-  const [sections, setSections] = useState<SectionId[]>([...suggestedSections]);
-  const [content, setContent] = useState<ProjectContent>({ brand: "", sections: {} });
-  const [theme, setTheme] = useState<Theme>("navy");
-  const [layout, setLayout] = useState<Layout>("spacious");
   const [device, setDevice] = useState<Device>("desktop");
   const [codeMode, setCodeMode] = useState(false);
   const [draftCode, setDraftCode] = useState<EditableCode>({
@@ -300,6 +373,37 @@ export function StudioApp() {
   const previewWidth =
     device === "desktop" ? "min(100%, 980px)" : device === "tablet" ? "min(100%, 720px)" : "min(100%, 390px)";
 
+  const markUnsaved = useCallback(() => {
+    setHasUnsavedChanges(true);
+    setFileMessage("");
+    setImportError("");
+  }, []);
+
+  const handleHistoryShortcut = useCallback((event: globalThis.KeyboardEvent) => {
+    if (codeMode || event.defaultPrevented || !event.ctrlKey && !event.metaKey || event.altKey) return;
+    if (
+      event.target instanceof HTMLElement &&
+      (event.target.isContentEditable || event.target.closest("input, textarea, select, [contenteditable='true']"))
+    ) {
+      return;
+    }
+
+    const key = event.key.toLocaleLowerCase("en");
+    const undo = key === "z" && !event.shiftKey && canUndo;
+    const redo = (key === "z" && event.shiftKey || key === "y" && !event.shiftKey) && canRedo;
+    if (!undo && !redo) return;
+
+    event.preventDefault();
+    dispatchVisualHistory({ type: undo ? "undo" : "redo" });
+    setStructureMessage(undo ? "Modifica annullata." : "Modifica ripristinata.");
+    markUnsaved();
+  }, [canRedo, canUndo, codeMode, markUnsaved]);
+
+  useEffect(() => {
+    window.addEventListener("keydown", handleHistoryShortcut);
+    return () => window.removeEventListener("keydown", handleHistoryShortcut);
+  }, [handleHistoryShortcut]);
+
   useEffect(() => {
     if (!contextMenu) return;
 
@@ -330,29 +434,48 @@ export function StudioApp() {
     return () => window.removeEventListener("beforeunload", warnBeforeLeaving);
   }, [hasUnsavedChanges]);
 
-  function markUnsaved() {
-    setHasUnsavedChanges(true);
-    setFileMessage("");
-    setImportError("");
+  function commitVisualChange(next: VisualEditorState) {
+    dispatchVisualHistory({ type: "commit", next });
+    markUnsaved();
+  }
+
+  function undoVisualChange() {
+    if (!canUndo || codeMode) return;
+    dispatchVisualHistory({ type: "undo" });
+    setStructureMessage("Modifica annullata.");
+    markUnsaved();
+  }
+
+  function redoVisualChange() {
+    if (!canRedo || codeMode) return;
+    dispatchVisualHistory({ type: "redo" });
+    setStructureMessage("Modifica ripristinata.");
+    markUnsaved();
   }
 
   function updateBrand(value: string) {
-    setContent((current) => ({ ...current, brand: value }));
-    markUnsaved();
+    if (content.brand === value) return;
+    commitVisualChange({
+      ...visualHistory.present,
+      content: { ...content, brand: value },
+    });
   }
 
   function updateSectionContent(sectionId: SectionId, key: ContentKey, value: string) {
-    setContent((current) => ({
-      ...current,
-      sections: {
-        ...current.sections,
-        [sectionId]: {
-          ...current.sections[sectionId],
-          [key]: value,
+    if (content.sections[sectionId]?.[key] === value) return;
+    commitVisualChange({
+      ...visualHistory.present,
+      content: {
+        ...content,
+        sections: {
+          ...content.sections,
+          [sectionId]: {
+            ...content.sections[sectionId],
+            [key]: value,
+          },
         },
       },
-    }));
-    markUnsaved();
+    });
   }
 
   function createCurrentCode(): EditableCode {
@@ -370,56 +493,67 @@ export function StudioApp() {
   }
 
   function changeStartMode(mode: StartMode) {
-    setStartMode(mode);
-    setSections(mode === "suggested" ? [...suggestedSections] : []);
+    const nextSections = mode === "suggested" ? [...suggestedSections] : [];
+    if (mode === startMode && nextSections.length === sections.length && nextSections.every((item, index) => item === sections[index])) {
+      return;
+    }
+    commitVisualChange({
+      ...visualHistory.present,
+      startMode: mode,
+      sections: nextSections,
+    });
     setStructureMessage(
       mode === "suggested"
         ? "Struttura suggerita pronta da personalizzare."
         : "Pagina vuota pronta. Aggiungi le sezioni che ti servono.",
     );
-    markUnsaved();
   }
 
   function addSection(sectionId: SectionId) {
     if (sections.includes(sectionId)) return;
-    setSections((current) => [...current, sectionId]);
+    commitVisualChange({
+      ...visualHistory.present,
+      sections: [...sections, sectionId],
+    });
     setStructureMessage(`${sectionDefinitions[sectionId].label} aggiunta alla pagina.`);
-    markUnsaved();
   }
 
   function moveSection(index: number, direction: -1 | 1) {
     const destination = index + direction;
     if (destination < 0 || destination >= sections.length) return;
 
-    setSections((current) => {
-      const next = [...current];
-      [next[index], next[destination]] = [next[destination], next[index]];
-      return next;
+    const nextSections = [...sections];
+    [nextSections[index], nextSections[destination]] = [nextSections[destination], nextSections[index]];
+    commitVisualChange({
+      ...visualHistory.present,
+      sections: nextSections,
     });
     setStructureMessage("Ordine delle sezioni aggiornato.");
-    markUnsaved();
   }
 
   function reorderSection(source: SectionId, target: SectionId) {
     if (source === target) return;
-    setSections((current) => {
-      const sourceIndex = current.indexOf(source);
-      const targetIndex = current.indexOf(target);
-      if (sourceIndex < 0 || targetIndex < 0) return current;
-      const next = [...current];
-      next.splice(sourceIndex, 1);
-      next.splice(targetIndex, 0, source);
-      return next;
+    const sourceIndex = sections.indexOf(source);
+    const targetIndex = sections.indexOf(target);
+    if (sourceIndex < 0 || targetIndex < 0) return;
+    const nextSections = [...sections];
+    nextSections.splice(sourceIndex, 1);
+    nextSections.splice(targetIndex, 0, source);
+    commitVisualChange({
+      ...visualHistory.present,
+      sections: nextSections,
     });
     setStructureMessage("Ordine delle sezioni aggiornato.");
-    markUnsaved();
   }
 
   function removeSection(sectionId: SectionId) {
-    setSections((current) => current.filter((item) => item !== sectionId));
+    if (!sections.includes(sectionId)) return;
+    commitVisualChange({
+      ...visualHistory.present,
+      sections: sections.filter((item) => item !== sectionId),
+    });
     setStructureMessage(`${sectionDefinitions[sectionId].label} rimossa dalla struttura.`);
     setContextMenu(null);
-    markUnsaved();
   }
 
   function toggleCodeMode() {
@@ -497,6 +631,7 @@ export function StudioApp() {
     setFileMessage("");
     try {
       const imported = await importProjectFiles(files);
+      dispatchVisualHistory({ type: "reset" });
       setDraftCode(imported.code);
       setCodeMode(true);
       setCodeDirty(true);
@@ -772,6 +907,23 @@ export function StudioApp() {
             onClick={() => importInputRef.current?.click()}
           />
           <span className={styles.toolbarDivider} aria-hidden="true" />
+          <div className={styles.historyTools} role="group" aria-label="Cronologia delle modifiche">
+            <IconButton
+              name="undo"
+              label="Annulla"
+              shortcuts="Control+Z Meta+Z"
+              disabled={!canUndo || codeMode}
+              onClick={undoVisualChange}
+            />
+            <IconButton
+              name="redo"
+              label="Ripristina"
+              shortcuts="Control+Y Control+Shift+Z Meta+Shift+Z"
+              disabled={!canRedo || codeMode}
+              onClick={redoVisualChange}
+            />
+          </div>
+          <span className={styles.toolbarDivider} aria-hidden="true" />
           <div className={styles.deviceTools} role="group" aria-label="Formato dell'anteprima">
             {devices.map((item) => (
               <IconButton
@@ -897,8 +1049,9 @@ export function StudioApp() {
                       key={item.id}
                       aria-pressed={activity === item.id}
                       onClick={() => {
-                        setActivity(item.id);
-                        markUnsaved();
+                        if (activity !== item.id) {
+                          commitVisualChange({ ...visualHistory.present, activity: item.id });
+                        }
                       }}
                     >
                       <span>{item.label}</span>
@@ -984,8 +1137,9 @@ export function StudioApp() {
                       aria-label={item.accessibleLabel}
                       aria-pressed={theme === item.id}
                       onClick={() => {
-                        setTheme(item.id);
-                        markUnsaved();
+                        if (theme !== item.id) {
+                          commitVisualChange({ ...visualHistory.present, theme: item.id });
+                        }
                       }}
                     >
                       <span className={styles.swatches}>
@@ -1004,8 +1158,9 @@ export function StudioApp() {
                       aria-pressed={layout === item.id}
                       title={item.description}
                       onClick={() => {
-                        setLayout(item.id);
-                        markUnsaved();
+                        if (layout !== item.id) {
+                          commitVisualChange({ ...visualHistory.present, layout: item.id });
+                        }
                       }}
                     >
                       {item.label}
