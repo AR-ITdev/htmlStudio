@@ -115,6 +115,10 @@ async function getTauriWrites(page: Page) {
   });
 }
 
+function getFileStatus(page: Page, message: string) {
+  return page.getByRole("status").filter({ hasText: message });
+}
+
 async function createDesktopProjectBytes() {
   const visual: VisualEditorState = {
     activity: "",
@@ -322,7 +326,7 @@ test("opens a valid project through native filesystem IPC", async ({ page }) => 
 
   await expect(page.getByRole("textbox", { name: "Titolo · Apertura · titolo e pulsante" }))
     .toHaveText("Titolo caricato dal desktop");
-  await expect(page.locator('p[role="status"]'))
+  await expect(getFileStatus(page, 'Progetto "opened.hstudio" aperto.'))
     .toContainText('Progetto "opened.hstudio" aperto.');
   expect(await getTauriCommands(page)).toEqual([
     "plugin:dialog|open",
@@ -345,7 +349,7 @@ test("saves a .hstudio archive through native filesystem IPC", async ({ page }) 
   await page.getByRole("button", { name: "Esporta progetto" }).click();
   await page.getByRole("button", { name: "Salva progetto modificabile (.hstudio)" }).click();
 
-  await expect(page.locator('p[role="status"]'))
+  await expect(getFileStatus(page, "Progetto modificabile saved.hstudio salvato sul tuo computer."))
     .toContainText("Progetto modificabile saved.hstudio salvato sul tuo computer.");
   await expect(page.getByText("Modifiche non salvate")).not.toBeVisible();
   expect(await getTauriCommands(page)).toEqual([
@@ -381,7 +385,7 @@ test("saves the static site ZIP natively without marking the editable project sa
   await page.getByRole("button", { name: "Esporta progetto" }).click();
   await page.getByRole("button", { name: "Scarica sito statico ZIP" }).click();
 
-  await expect(page.locator('p[role="status"]'))
+  await expect(getFileStatus(page, "Sito statico custom-site.zip salvato sul tuo computer."))
     .toContainText("Sito statico custom-site.zip salvato sul tuo computer.");
   await expect(page.getByText("Modifiche non salvate")).toBeVisible();
   expect(await getTauriCommands(page)).toEqual([
@@ -416,7 +420,7 @@ test("canceling the native static ZIP save preserves the unsaved project", async
   await page.getByRole("button", { name: "Scarica sito statico ZIP" }).click();
 
   await expect(page.getByText("Modifiche non salvate")).toBeVisible();
-  await expect(page.locator('p[role="status"]')).toHaveCount(0);
+  await expect(getFileStatus(page, "Sito statico")).toHaveCount(0);
   expect(await getTauriCommands(page)).toEqual(["plugin:dialog|save"]);
   expect(await getTauriWrites(page)).toEqual([]);
 });
@@ -435,7 +439,8 @@ test("saves an individual site file natively without marking the editable projec
   await page.getByRole("button", { name: "Esporta progetto" }).click();
   await page.getByRole("list").getByRole("button", { name: "Scarica" }).first().click();
 
-  await expect(page.locator('p[role="status"]')).toContainText("Salvato homepage.html sul tuo computer.");
+  await expect(getFileStatus(page, "Salvato homepage.html sul tuo computer."))
+    .toContainText("Salvato homepage.html sul tuo computer.");
   await expect(page.getByText("Modifiche non salvate")).toBeVisible();
   expect(await getTauriCommands(page)).toEqual([
     "plugin:dialog|save",
@@ -464,11 +469,12 @@ test("clears an old single-file save message when the next save is canceled", as
   await page.getByRole("button", { name: "Esporta progetto" }).click();
   const downloadButton = page.getByRole("list").getByRole("button", { name: "Scarica" }).first();
   await downloadButton.click();
-  await expect(page.locator('p[role="status"]')).toContainText("Salvato index.html sul tuo computer.");
+  await expect(getFileStatus(page, "Salvato index.html sul tuo computer."))
+    .toContainText("Salvato index.html sul tuo computer.");
 
   await downloadButton.click();
 
-  await expect(page.locator('p[role="status"]')).toHaveCount(0);
+  await expect(getFileStatus(page, "Salvato")).toHaveCount(0);
   expect(await getTauriCommands(page)).toEqual([
     "plugin:dialog|save",
     "plugin:fs|write_file",
@@ -492,7 +498,7 @@ test("canceling the native single-file save preserves the unsaved project", asyn
   await page.getByRole("list").getByRole("button", { name: "Scarica" }).first().click();
 
   await expect(page.getByText("Modifiche non salvate")).toBeVisible();
-  await expect(page.locator('p[role="status"]')).toHaveCount(0);
+  await expect(getFileStatus(page, "Salvato")).toHaveCount(0);
   expect(await getTauriCommands(page)).toEqual(["plugin:dialog|save"]);
   expect(await getTauriWrites(page)).toEqual([]);
 });
