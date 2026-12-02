@@ -14,12 +14,15 @@ Documentazione del progetto; nessuna modifica allo stack applicativo.
 
 ## Output atteso
 
-Brief aggiornato con flussi e criteri di accettazione per editor visuale, sezioni, contenuti, personalizzazione, anteprima, importazione HTML/CSS/JavaScript, esportazione e limiti di elaborazione locale.
+Brief locale aggiornato e specifica tracciata in `.specs/specs/editor-functionality.md`, con flussi e criteri di accettazione per editor visuale, sezioni, contenuti, personalizzazione, anteprima, importazione HTML/CSS/JavaScript, esportazione e limiti di elaborazione locale.
 
 ## Status
 
-[ ] Non iniziata
+[x] Completata
 
 ## Issue
 
 [#1 — Definire le funzionalità dell'editor web](https://github.com/AR-ITdev/htmlStudio/issues/1)
+
+Completata il: 2026-12-01.
+Note: specifica funzionale approvata e brief locale allineato; la strategia tecnica ZIP resta da decidere prima dell'implementazione dell'esportazione.

@@ -1,0 +1,82 @@
+# Specifica funzionale — Editor web
+
+## Stato
+
+Approvata dall'utente il 2026-12-01. La strategia tecnica ZIP va definita prima dell'implementazione dell'esportazione.
+
+## Riferimenti
+
+- ADR-001: elaborazione locale dei progetti
+- Issue: [#1 — Definire le funzionalità dell'editor web](https://github.com/AR-ITdev/htmlStudio/issues/1)
+- Brief locale del progetto
+
+## Obiettivo
+
+Consentire a persone che non sanno programmare di creare una landing page statica, modificarne struttura, contenuti e aspetto, controllare un'anteprima e scaricare i file del progetto.
+
+## Utenti e principi
+
+- L'utente principale non ha competenze di programmazione.
+- L'editor visuale è il percorso principale; la modifica diretta del codice è facoltativa e avanzata.
+- La scelta dell'attività aiuta a iniziare, ma non limita le personalizzazioni.
+- I campi di contenuto iniziano vuoti e usano esempi e istruzioni; non inseriscono contenuti dimostrativi al posto dell'utente.
+- I file del progetto vengono elaborati nel browser e non inviati all'hosting dell'app o a servizi esterni.
+
+## Flusso principale
+
+1. **Punto di partenza:** scegliere una delle sette famiglie di attività già definite nel brief. La selezione propone indicazioni pertinenti, senza vincolare la pagina.
+2. **Struttura:** scegliere una struttura suggerita oppure una pagina vuota; prima di compilare i contenuti, aggiungere, rimuovere e riordinare le sezioni.
+3. **Contenuti:** inserire e modificare testi nei campi guidati, con esempi contestuali e anteprima aggiornata.
+4. **Aspetto:** personalizzare almeno palette e layout.
+5. **Verifica ed esportazione:** controllare l'anteprima nei formati desktop, tablet e telefono; scaricare i file generati o il progetto ZIP.
+
+La modalità avanzata consente di lavorare direttamente con HTML, CSS e JavaScript, con anteprima live. È separata dall'editor visuale e non richiede sincronizzazione bidirezionale dei campi. Se il codice modificato non può essere convertito senza perdita, il passaggio al visual editor deve avvisare l'utente e non scartare silenziosamente le modifiche.
+
+## Importazione e ripresa
+
+- L'utente può selezionare un file HTML locale e uno o più file CSS e JavaScript associati.
+- L'importazione avviene nel browser; il contenuto non viene caricato sul server dell'app.
+- Cartelle, archivi ZIP in ingresso, immagini, font e altre risorse locali non sono supportati nella prima versione dell'editor.
+- I riferimenti a risorse non importate sono conservati nel codice importato e segnalati; non vengono caricati nell'anteprima.
+- Il salvataggio del lavoro è esplicito: l'utente scarica i file e li seleziona nuovamente per riprendere il progetto. Non è previsto il salvataggio automatico nel browser.
+- L'anteprima non effettua richieste di rete per risorse esterne.
+
+## Anteprima e codice importato
+
+- L'anteprima riflette le modifiche visuali e permette di selezionare desktop, tablet o telefono.
+- La modalità codice avanzata aggiorna l'anteprima e l'esportazione; il passaggio al visual editor non deve causare perdita silenziosa di modifiche non convertibili.
+- JavaScript importato può essere eseguito solo nel contesto isolato dell'anteprima; non deve accedere all'interfaccia o ai dati dell'editor.
+- L'anteprima blocca le richieste di rete originate dal progetto.
+- Errori di parsing, file mancanti o risorse non supportate devono essere comunicati chiaramente; non devono produrre una simulazione presentata come risultato completo.
+- Le restrizioni dell'anteprima non modificano il funzionamento dei file esportati, che restano normali file statici destinati all'uso scelto dall'utente.
+
+## Esportazione
+
+- L'utente può scaricare HTML e CSS separati e JavaScript quando necessario.
+- L'utente può scaricare un archivio ZIP contenente il progetto generato.
+- I file esportati sono statici e non dipendono dall'applicazione per essere visualizzati.
+- La strategia tecnica per creare lo ZIP è da scegliere prima dell'implementazione.
+
+## Criteri di accettazione
+
+- L'utente può completare il flusso guidato dalla scelta del punto di partenza alla revisione.
+- L'utente può scegliere una struttura suggerita o vuota e aggiungere, rimuovere e riordinare sezioni prima di inserire contenuti.
+- I contenuti inseriti aggiornano l'anteprima nei formati desktop, tablet e telefono.
+- L'utente può importare un HTML con i CSS/JS associati selezionati localmente e riprendere la modifica senza inviare i file a servizi esterni.
+- I file importati non attendibili non possono accedere all'interfaccia dell'editor né effettuare richieste di rete dall'anteprima.
+- File associati mancanti, riferimenti a risorse non supportate ed errori di importazione sono segnalati chiaramente.
+- L'utente può scaricare i file statici separati e il progetto ZIP.
+- Chiudere o ricaricare l'app senza aver scaricato i file non viene presentato come salvataggio riuscito; l'utente è avvisato del lavoro non esportato.
+- La web app supporta la versione corrente e la precedente di Chrome, Edge, Firefox e Safari.
+
+## Fuori scope
+
+- Account, archiviazione cloud o elaborazione server-side dei progetti.
+- Salvataggio automatico nel browser.
+- Importazione di immagini, font, cartelle o archivi ZIP.
+- Applicazione desktop Electron o Tauri.
+- Distribuzione e hosting specifici della web app.
+
+## Decisioni da confermare
+
+- Strategia tecnica per la creazione del file ZIP.

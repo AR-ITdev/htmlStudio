@@ -2,7 +2,7 @@
 
 ## Stato
 
-Proposto — in attesa di approvazione.
+Approvato dall'utente il 2026-12-01.
 
 ## Data
 
@@ -22,7 +22,7 @@ Il prototipo iniziale è separato dalla web app definitiva ed è realizzato con 
 2. **Elaborazione client-side:** importazione, modifica, anteprima e generazione dei progetti avvengono nel browser dell'utente. L'app non invia i contenuti dei progetti a server o servizi esterni e non richiede un backend per conservarli.
 3. **File locali:** i file generati vengono scaricati sul computer. Per riprendere un progetto, l'utente seleziona nell'app il file HTML e i relativi file CSS e JavaScript.
 4. **Formati di esportazione:** l'app completa offre file HTML, CSS e JavaScript separati e un archivio ZIP. La strategia tecnica per creare lo ZIP è da scegliere prima dell'implementazione.
-5. **Anteprima isolata:** i contenuti importati, in particolare JavaScript, non devono essere eseguiti senza isolamento nell'interfaccia dell'app. La soluzione tecnica di isolamento va verificata e definita durante la progettazione dell'editor.
+5. **Anteprima isolata:** i contenuti importati, in particolare JavaScript, vengono eseguiti solo in un contesto isolato, senza accesso all'interfaccia dell'app e senza richieste di rete originate dal progetto. I riferimenti a risorse non importate non vengono caricati nell'anteprima.
 6. **Accesso alla prima versione:** la web app è online e richiede una connessione per essere aperta. Questo non implica che i progetti vengano caricati su server: l'elaborazione dei file resta nel browser.
 7. **App desktop futura:** Electron o Tauri restano alternative da valutare in una fase successiva. Le funzionalità di generazione e gestione dei contenuti dovranno poter essere riutilizzate senza dipendere dall'host desktop scelto.
 
@@ -36,7 +36,7 @@ Il prototipo iniziale è separato dalla web app definitiva ed è realizzato con 
 
 - L'app può essere distribuita online senza usare un server per elaborare o conservare i progetti.
 - Dopo aver chiuso o ricaricato l'app, per continuare il lavoro l'utente deve selezionare nuovamente i file salvati sul computer.
-- Importazione e anteprima devono rispettare i limiti e le capacità dei browser e trattare il codice caricato come non attendibile.
+- Importazione e anteprima devono rispettare i limiti e le capacità dei browser e trattare il codice caricato come non attendibile; le risorse esterne non sono disponibili nell'anteprima.
 - Il prototipo statico può illustrare il flusso, ma non deve presentare come funzionanti importazione, salvataggio, generazione o esportazione.
 - La distribuzione della web app, la strategia ZIP e l'host desktop non sono ancora decisi.
 
