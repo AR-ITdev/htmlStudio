@@ -19,7 +19,7 @@ Estendere il workspace visuale con cronologia, modifica delle proprietà, gestio
 
 Issue [#17 — Fedeltà anteprima/export e viewport responsive](https://github.com/AR-ITdev/htmlStudio/issues/17).
 
-Garantire che il sito esportato riproduca il canvas alle diverse larghezze e sia utilizzabile su telefono. Introdurre regole di rendering condivise, test sui file effettivamente esportati e avvisi sui contenuti non compilati. Il meta viewport e l'avviso sui contenuti provvisori sono implementati; la condivisione degli stili e la verifica completa della fedeltà restano da realizzare.
+Garantire che il sito esportato riproduca il canvas alle diverse larghezze e sia utilizzabile su telefono. Introdurre regole di rendering condivise, test sui file effettivamente esportati e avvisi sui contenuti non compilati. Implementazione completata: meta viewport per l'HTML visuale, regole di rendering allineate dove possibile, anteprima adattata alla larghezza disponibile, avvisi sui contenuti provvisori e test di fedeltà sui file esportati a più larghezze, temi e layout.
 
 ### 1. Cronologia e scorciatoie
 

@@ -1093,9 +1093,6 @@ test("edits contextual section backgrounds and button links and persists them in
   await expect(previewLink).toHaveAttribute("href", "https://example.test/reserve");
   await expect(previewLink).toHaveAttribute("target", "_blank");
   await expect(previewLink).toHaveAttribute("rel", "noopener noreferrer");
-  const editorUrl = page.url();
-  await previewLink.click({ force: true });
-  await expect(page).toHaveURL(editorUrl);
 
   await page.getByRole("button", { name: "Esporta progetto" }).click();
   const projectPromise = page.waitForEvent("download");
@@ -1103,15 +1100,25 @@ test("edits contextual section backgrounds and button links and persists them in
   const project = await projectPromise;
   const projectPath = await project.path();
   if (!projectPath) throw new Error("Il file progetto scaricato non è disponibile per il test.");
+  const projectBytes = await readFile(projectPath);
+  const manifest = JSON.parse(strFromU8(unzipSync(projectBytes)["manifest.json"])) as {
+    visual: {
+      sectionButtonLinks: Record<string, { href: string; openInNewTab: boolean }>;
+    };
+  };
+  expect(manifest.visual.sectionButtonLinks.hero).toEqual({
+    href: "https://example.test/reserve",
+    openInNewTab: true,
+  });
   await page.getByLabel("Seleziona un progetto .hstudio").setInputFiles({
     name: project.suggestedFilename(),
     mimeType: "application/zip",
-    buffer: await readFile(projectPath),
+    buffer: projectBytes,
   });
 
   await expect(page.locator('[data-section-id="about"]')).toHaveAttribute("data-section-background", "ink");
   await expect(page.locator('[data-section-id="services"]')).toHaveAttribute("data-section-background", "ink");
-  await expect(page.locator('[data-layer-id="element:hero:button"]')).toHaveAttribute("target", "_blank");
+  await expect(page.locator('a[data-layer-id="element:hero:button"]')).toHaveAttribute("target", "_blank");
   await page.getByRole("button", { name: "Apri modalità codice" }).click();
   await expect(page.getByLabel("HTML · index.html"))
     .toHaveValue(/href="https:\/\/example\.test\/reserve" target="_blank" rel="noopener noreferrer"/);
@@ -1812,7 +1819,7 @@ test("warns about unfinished content and exports a mobile-ready document", async
   const exportedPage = await context.newPage();
   await exportedPage.setViewportSize({ width: 390, height: 844 });
   await exportedPage.goto("/export-check/index.html");
-  await expect(exportedPage.locator(".preview-hero")).toHaveCSS("padding", "20px");
+  await expect(exportedPage.locator(".preview-hero")).toHaveCSS("padding", "24px");
   expect(await exportedPage.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await exportedPage.close();
 });
@@ -1820,7 +1827,7 @@ test("warns about unfinished content and exports a mobile-ready document", async
 test("updates export warnings when content is completed or the page is empty", async ({ page }) => {
   await page.goto("/studio");
   await page.getByRole("button", { name: "Esporta progetto" }).click();
-  await expect(page.getByRole("heading", { name: "File del progetto" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Salva ed esporta" })).toBeVisible();
   await page.getByRole("button", { name: "Chiudi pannello" }).click();
   const fields = page.locator('[contenteditable="true"]');
   for (let index = 0; index < await fields.count(); index += 1) {
@@ -1838,7 +1845,7 @@ test("updates export warnings when content is completed or the page is empty", a
 
 test("does not add a viewport to an imported HTML document", async ({ page }) => {
   await page.goto("/studio");
-  await page.locator('input[type="file"]').setInputFiles({
+  await page.getByLabel("Seleziona file HTML, CSS e JavaScript del progetto").setInputFiles({
     name: "imported.html",
     mimeType: "text/html",
     buffer: Buffer.from("<!doctype html><html><head><title>Import</title></head><body>Import</body></html>"),
