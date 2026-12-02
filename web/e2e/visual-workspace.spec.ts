@@ -64,7 +64,7 @@ test("undoes and redoes inline edits with toolbar buttons and keyboard shortcuts
   const originalTitle = await title.textContent();
   await title.click();
   await page.keyboard.insertText("Titolo con cronologia");
-  await page.getByRole("button", { name: "Struttura" }).click();
+  await page.getByRole("button", { name: "Struttura", exact: true }).click();
   await expect(title).toHaveText("Titolo con cronologia");
 
   await page.getByRole("button", { name: "Annulla" }).click();
@@ -80,7 +80,7 @@ test("undoes and redoes inline edits with toolbar buttons and keyboard shortcuts
 
 test("undoes and redoes structural changes", async ({ page }) => {
   await page.goto("/studio");
-  await page.getByRole("button", { name: "Struttura" }).click();
+  await page.getByRole("button", { name: "Struttura", exact: true }).click();
   await page.getByRole("button", { name: "Pagina vuota" }).click();
   await expect(page.locator("[data-section-id]")).toHaveCount(0);
 
@@ -92,7 +92,7 @@ test("undoes and redoes structural changes", async ({ page }) => {
 
 test("adds a base section to a blank page and exposes contextual actions", async ({ page }) => {
   await page.goto("/studio");
-  await page.getByRole("button", { name: "Struttura" }).click();
+  await page.getByRole("button", { name: "Struttura", exact: true }).click();
   await page.getByRole("button", { name: "Pagina vuota" }).click();
   await page.getByRole("button", { name: "Apertura · titolo e pulsante" }).click();
 
@@ -107,6 +107,7 @@ test("adds a base section to a blank page and exposes contextual actions", async
 });
 
 test("reorders page sections by dragging in the canvas", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto("/studio");
 
   await page.getByRole("button", { name: "Trascina per riordinare Apertura · titolo e pulsante" })
@@ -133,7 +134,7 @@ test("imports a project dropped onto the workspace", async ({ page }) => {
 
 test("does not carry visual history across a successful project import", async ({ page }) => {
   await page.goto("/studio");
-  await page.getByRole("button", { name: "Struttura" }).click();
+  await page.getByRole("button", { name: "Struttura", exact: true }).click();
   await page.getByRole("button", { name: "Pagina vuota" }).click();
   await expect(page.getByRole("button", { name: "Annulla" })).toBeEnabled();
 
@@ -204,7 +205,7 @@ test("updates export warnings when content is completed or the page is empty", a
 
   await page.getByRole("button", { name: "Esporta progetto" }).click();
   await expect(page.getByText(/il sito esportato mostrerà testi provvisori/)).toHaveCount(0);
-  await page.getByRole("button", { name: "Struttura" }).click();
+  await page.getByRole("button", { name: "Struttura", exact: true }).click();
   await page.getByRole("button", { name: "Pagina vuota" }).click();
   await page.getByRole("button", { name: "Esporta progetto" }).click();
   await expect(page.getByText(/La pagina non contiene sezioni/)).toBeVisible();
