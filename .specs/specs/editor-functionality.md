@@ -60,6 +60,8 @@ La modalità avanzata consente di lavorare direttamente con HTML, CSS e JavaScri
 - L'utente può scaricare un archivio ZIP contenente il progetto generato.
 - I file esportati sono statici e non dipendono dall'applicazione per essere visualizzati.
 - L'archivio ZIP viene generato nel browser con `fflate`, senza inviare i contenuti a servizi esterni.
+- L'HTML generato dall'editor visuale include il meta viewport per l'adattamento ai dispositivi mobili; il codice HTML importato non viene modificato a questo scopo.
+- Prima dell'esportazione visuale, l'editor segnala i contenuti non compilati e le pagine prive di sezioni, che verrebbero esportati con testi provvisori. L'avviso non blocca il download.
 
 ## Criteri di accettazione
 
@@ -94,6 +96,7 @@ Nessuna decisione aperta per il perimetro attualmente implementato.
 Le seguenti funzioni sono approvate per fasi successive e non fanno ancora parte del comportamento disponibile:
 
 - livelli responsive con modifica singola e multi-selezione; le modifiche bulk riguardano solo proprietà visuali condivisibili e non sostituiscono i contenuti unici;
+- fedeltà completa tra anteprima ed export mediante regole di rendering condivise e verifica a larghezze differenti;
 - controlli contestuali per link, immagini, sfondi e spaziatura;
 - salvataggio e apertura espliciti del progetto editor in formato `.hstudio`;
 - libreria di immagini e risorse locali;
@@ -103,6 +106,8 @@ Le seguenti funzioni sono approvate per fasi successive e non fanno ancora parte
 Il pacchetto `.hstudio` è un archivio ZIP locale con manifest JSON e risorse, distinto dallo ZIP statico del sito. Sono approvati PNG, JPEG, WebP e GIF; SVG sarà accettato solo dopo sanitizzazione. I limiti sono 20 MiB per file sia compresso sia estratto, 100 MiB per archivio e totale estratto, 1 MiB per manifest e 10.000 voci per archivio. Non sono introdotti autosalvataggio nel browser, cloud o backend. Struttura e validazione del manifest sono descritte nella specifica [editor-project-format.md](editor-project-format.md).
 
 Fino al completamento delle relative issue, i limiti e i criteri di accettazione descritti sopra restano quelli della versione corrente. La roadmap è in [feature-editor-enhancements-roadmap.md](../plans/feature-editor-enhancements-roadmap.md); la decisione sul formato è registrata in [ADR-002](../../ADR.md#adr-002--file-progetto-locale-hstudio).
+
+Le proposte aggiuntive per un secondo passo e le relative verifiche, ancora da confermare, sono documentate in [editor-second-step.md](./editor-second-step.md).
 
 ## Cronologia visuale
 
