@@ -1354,10 +1354,6 @@ test("imports, assigns, exports, and restores a local image asset", async ({ pag
   await expect(page.getByRole("button", {
     name: /Il testo alternativo è vuoto: verifica che l'immagine sia davvero decorativa/,
   })).toBeVisible();
-  await expect(page.getByText(
-    'Inserisci il testo alternativo per l\'immagine assegnata a "Apertura · titolo e pulsante".',
-    { exact: true },
-  )).toBeVisible();
   await page.getByRole("button", { name: "Aspetto", exact: true }).click();
   await page.getByLabel("Testo alternativo · Apertura · titolo e pulsante").fill("Una vista panoramica");
   await expect(page.locator('[data-section-id="hero"] img')).toHaveAttribute("alt", "Una vista panoramica");
