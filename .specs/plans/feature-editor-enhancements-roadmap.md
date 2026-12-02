@@ -90,7 +90,7 @@ Le issue #11 e #13 possono essere rivalutate come lavoro parallelo dopo #10 e #1
 
 ## Decisioni tecniche da chiudere
 
-- Verificare il picco di memoria nell'apertura e nell'export di un progetto al limite di 100 MiB.
+- Misurare il picco di memoria su un progetto `.hstudio` da circa 99,5 MiB: benchmark manuale Windows/Chrome completato; picchi aggregati di Chrome e discendenti 1.472 MiB working set / 1.253 MiB private (baseline) e 1.462 / 1.194 MiB (ottimizzazione). Sono stime specifiche della macchina, non soglie CI; dettagli e limiti del fixture in `feature-immagini-risorse-locali.md`.
 - Eventuali moduli di contatto con invio effettivo richiedono un servizio separato e una decisione esplicita: lo ZIP statico da solo non invia messaggi.
 
 ## Stato
