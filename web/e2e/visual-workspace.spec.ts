@@ -596,6 +596,7 @@ test("hides and restores a layer across preview, generated HTML, and .hstudio", 
   const restoredPanel = page.getByRole("complementary", { name: "Livelli" });
   await expect(restoredPanel.getByRole("button", { name: `Mostra ${titleLabel}` })).toBeVisible();
 
+  await page.getByRole("button", { name: "Livelli", exact: true }).click();
   await page.getByRole("button", { name: "Apri modalità codice" }).click();
   const generatedHtml = await page.getByLabel("HTML · index.html").inputValue();
   expect(generatedHtml).not.toContain("Titolo temporaneamente nascosto");
