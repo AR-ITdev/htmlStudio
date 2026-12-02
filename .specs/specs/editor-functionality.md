@@ -91,19 +91,19 @@ La CI verifica i canali installati di Chrome ed Edge e le build Playwright di Fi
 
 Nessuna decisione aperta per il perimetro attualmente implementato.
 
-## Evoluzione approvata, non ancora implementata
+## Evoluzione approvata e stato
 
-Le seguenti funzioni sono approvate per fasi successive e non fanno ancora parte del comportamento disponibile:
+Le funzioni seguenti sono approvate e tracciate nella roadmap:
 
-- livelli responsive con modifica singola e multi-selezione; le modifiche bulk riguardano solo proprietà visuali condivisibili e non sostituiscono i contenuti unici;
+- livelli responsive con modifica singola e multi-selezione; le modifiche bulk riguardano solo proprietà visuali condivisibili e non sostituiscono i contenuti unici (implementati in #16);
+- controlli contestuali per link, sfondi e spaziatura (implementati in #11); i controlli immagini si integrano con la libreria #12;
 - fedeltà completa tra anteprima ed export mediante regole di rendering condivise e verifica a larghezze differenti;
-- controlli contestuali per link, immagini, sfondi e spaziatura;
 - salvataggio e apertura espliciti del progetto editor in formato `.hstudio`;
-- libreria di immagini e risorse locali;
+- libreria di immagini e risorse locali (issue #12 in corso);
 - sezioni e template riutilizzabili;
 - verifiche SEO e accessibilità non bloccanti prima dell'esportazione.
 
-Il pacchetto `.hstudio` è un archivio ZIP locale con manifest JSON e risorse, distinto dallo ZIP statico del sito. Sono approvati PNG, JPEG, WebP e GIF; SVG sarà accettato solo dopo sanitizzazione. I limiti sono 20 MiB per file sia compresso sia estratto, 100 MiB per archivio e totale estratto, 1 MiB per manifest e 10.000 voci per archivio. Non sono introdotti autosalvataggio nel browser, cloud o backend. Struttura e validazione del manifest sono descritte nella specifica [editor-project-format.md](editor-project-format.md).
+Il pacchetto `.hstudio` è un archivio ZIP locale con manifest JSON e risorse, distinto dallo ZIP statico del sito. Sono supportati PNG, JPEG, WebP e GIF; gli SVG sono sanitizzati con DOMPurify prima dell'uso. I limiti sono 20 MiB per file sia compresso sia estratto, 100 MiB per archivio e totale estratto, 1 MiB per manifest e 10.000 voci per archivio; il progetto consente al massimo 200 immagini. La preview usa URL Blob locali; l'iframe sandboxed non abilita script e la CSP blocca richieste esterne. Il picco di memoria al limite massimo non è ancora stato misurato. Non sono introdotti autosalvataggio nel browser, cloud o backend. Struttura e validazione del manifest sono descritte nella specifica [editor-project-format.md](editor-project-format.md).
 
 Fino al completamento delle relative issue, i limiti e i criteri di accettazione descritti sopra restano quelli della versione corrente. La roadmap è in [feature-editor-enhancements-roadmap.md](../plans/feature-editor-enhancements-roadmap.md); la decisione sul formato è registrata in [ADR-002](../../ADR.md#adr-002--file-progetto-locale-hstudio).
 

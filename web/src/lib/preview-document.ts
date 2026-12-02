@@ -1,29 +1,100 @@
 import {
   sectionDefinitions,
   type EditableCode,
+  type ContentKey,
+  type LayerTextColor,
+  type LayerTextSize,
+  type LayerTextStyles,
+  type PreviewImageAsset,
+  type SectionAlignmentOverrides,
+  type SectionFieldOrders,
+  type SectionSpacingOverrides,
+  type SectionSpacing,
+  type Device,
   type Layout,
-  type ProjectAsset,
   type ProjectContent,
+  type SectionImages,
   type SectionId,
+  type SectionBackgrounds,
+  type SectionButtonLinks,
+  type SectionTextAlignment,
   type Theme,
 } from "@/lib/studio-data";
+import { getOrderedSectionFields } from "@/lib/layer-model";
 
 type PreviewInput = {
   activity: string;
   content: ProjectContent;
+  hiddenLayerIds: string[];
+  layerTextStyles: LayerTextStyles;
   layout: Layout;
+  sectionAlignments: SectionAlignmentOverrides;
+  sectionBackgrounds: SectionBackgrounds;
+  sectionButtonLinks: SectionButtonLinks;
+  sectionFieldOrders: SectionFieldOrders;
+  sectionSpacings: SectionSpacingOverrides;
+  sectionImages: SectionImages;
+  imageAssets: PreviewImageAsset[];
   sections: SectionId[];
   theme: Theme;
 };
 
 const previewCsp =
-  "default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src 'none'; font-src 'none'; connect-src 'none'; media-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'";
+  "default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src blob:; font-src 'none'; connect-src 'none'; media-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'";
 
 const themeColors: Record<Theme, { ink: string; accent: string; paper: string }> = {
   navy: { ink: "#24465b", accent: "#f2c94c", paper: "#fbfaf6" },
   olive: { ink: "#48533e", accent: "#c2aa68", paper: "#f4f0e2" },
   plum: { ink: "#55404e", accent: "#c7a2a3", paper: "#f6f0ed" },
 };
+const layerTextColors: Record<LayerTextColor, string> = {
+  ink: "var(--preview-ink)",
+  muted: "#73818a",
+  accent: "var(--preview-accent)",
+  light: "#fff",
+};
+const layerTextSizeScales: Record<LayerTextSize, number> = {
+  small: 0.85,
+  normal: 1,
+  large: 1.2,
+};
+const sectionFlexAlignments: Record<SectionTextAlignment, string> = {
+  left: "flex-start",
+  center: "center",
+  right: "flex-end",
+};
+const sectionPadding: Record<Device, Record<SectionSpacing, { section: string; hero: string }>> = {
+  desktop: {
+    compact: { section: "16px", hero: "24px" },
+    comfortable: { section: "24px", hero: "32px" },
+    spacious: { section: "36px", hero: "40px" },
+  },
+  tablet: {
+    compact: { section: "12px", hero: "16px" },
+    comfortable: { section: "20px", hero: "24px" },
+    spacious: { section: "28px", hero: "32px" },
+  },
+  phone: {
+    compact: { section: "10px", hero: "12px" },
+    comfortable: { section: "16px", hero: "18px" },
+    spacious: { section: "20px", hero: "20px" },
+  },
+};
+
+export function getSectionSpacingValue(
+  sectionSpacings: SectionSpacingOverrides,
+  sectionId: SectionId,
+  device: Device,
+) {
+  const overrides = sectionSpacings[sectionId];
+  if (overrides?.[device]) return overrides[device];
+  if (device === "phone" && overrides?.tablet) return overrides.tablet;
+  return overrides?.desktop;
+}
+
+export function getSectionPadding(spacing: SectionSpacing, isHero: boolean, device: Device) {
+  return sectionPadding[device][spacing][isHero ? "hero" : "section"];
+}
 
 function escapeHtml(value: string) {
   return value.replace(/[&<>"']/g, (character) => {
@@ -46,7 +117,7 @@ export function getTagAttribute(tag: string, name: string) {
   return attribute?.[1] ?? attribute?.[2] ?? attribute?.[3] ?? "";
 }
 
-export function findAssetForReference(reference: string, assets: ProjectAsset[]) {
+export function findAssetForReference<T extends { name: string }>(reference: string, assets: T[]) {
   const value = reference.trim();
   if (!value || /^(?:[a-z][a-z\d+.-]*:|\/\/|#)/i.test(value)) return undefined;
 
@@ -64,10 +135,27 @@ export function findAssetForReference(reference: string, assets: ProjectAsset[])
   return assets.find((asset) => asset.name.toLocaleLowerCase("en") === name.toLocaleLowerCase("en"));
 }
 
-function createPageMarkup({ activity, content, layout, sections, theme }: PreviewInput) {
+function createPageMarkup({
+  activity,
+  content,
+  hiddenLayerIds,
+  imageAssets,
+  layout,
+  sectionBackgrounds,
+  sectionButtonLinks,
+  sectionFieldOrders,
+  sectionImages,
+  sections,
+  theme,
+}: PreviewInput) {
   const colors = themeColors[theme];
   const brand = content.brand.trim() || "Il nome della tua attività";
+  const hidden = new Set(hiddenLayerIds);
+  const brandMarkup = hidden.has("element:brand")
+    ? ""
+    : `<strong data-layer-id="element:brand">${escapeHtml(brand)}</strong>`;
   const sectionMarkup = sections
+    .filter((sectionId) => !hidden.has(`section:${sectionId}`))
     .map((sectionId) => {
       const definition = sectionDefinitions[sectionId];
       const values = content.sections[sectionId] ?? {};
@@ -79,22 +167,118 @@ function createPageMarkup({ activity, content, layout, sections, theme }: Previe
       const kicker = isHero ? activity || "La tua attività" : definition.label;
       const titleClass = values.title?.trim() ? "" : "preview-placeholder";
       const bodyClass = values.body?.trim() ? "" : "preview-placeholder";
+      const sectionImage = sectionImages[sectionId];
+      const imageAsset = sectionImage
+        ? imageAssets.find((asset) => asset.id === sectionImage.assetId)
+        : undefined;
+      const titleMarkup = hidden.has(`element:${sectionId}:title`)
+        ? ""
+        : `<h2 class="${titleClass}" data-layer-id="element:${sectionId}:title">${escapeHtml(title)}</h2>`;
+      const bodyMarkup =
+        definition.fields.includes("body") && !hidden.has(`element:${sectionId}:body`)
+          ? `<p class="${bodyClass}" data-layer-id="element:${sectionId}:body">${escapeHtml(body)}</p>`
+          : "";
+      const buttonMarkup =
+        definition.fields.some((field) => field === "button") && !hidden.has(`element:${sectionId}:button`)
+          ? sectionButtonLinks[sectionId]
+            ? `<a class="preview-button" href="${escapeHtml(sectionButtonLinks[sectionId].href)}"${sectionButtonLinks[sectionId].openInNewTab ? ' target="_blank" rel="noopener noreferrer"' : ""} data-layer-id="element:${sectionId}:button">${escapeHtml(button)}</a>`
+            : `<button type="button" data-layer-id="element:${sectionId}:button">${escapeHtml(button)}</button>`
+          : "";
+      const fieldMarkup: Record<ContentKey, string> = {
+        title: titleMarkup,
+        body: bodyMarkup,
+        button: buttonMarkup,
+      };
+      const orderedContent = getOrderedSectionFields(sectionId, sectionFieldOrders)
+        .map((field) => fieldMarkup[field])
+        .join("");
 
-      return `<section class="${className}"><span class="preview-section-kicker">${escapeHtml(kicker)}</span><h2 class="${titleClass}">${escapeHtml(title)}</h2>${definition.fields.some((field) => field === "body") ? `<p class="${bodyClass}">${escapeHtml(body)}</p>` : ""}${definition.fields.some((field) => field === "button") ? `<button type="button">${escapeHtml(button)}</button>` : ""}</section>`;
+      const background = sectionBackgrounds[sectionId];
+      const backgroundAttribute = background ? ` data-section-background="${background}"` : "";
+      const imageMarkup = imageAsset && !hidden.has(`element:${sectionId}:image`)
+        ? `<img class="preview-section-image" src="${escapeHtml(imageAsset.name)}" alt="${escapeHtml(sectionImage?.altText ?? "")}">`
+        : "";
+      return `<section class="${className}" data-section-id="${sectionId}" data-layer-id="section:${sectionId}"${backgroundAttribute}><span class="preview-section-kicker">${escapeHtml(kicker)}</span>${imageMarkup}${orderedContent}</section>`;
     })
     .join("");
+  const emptyMarkup = sections.length
+    ? ""
+    : '<section class="preview-section preview-empty"><h2>La tua pagina è pronta a prendere forma</h2><p>Aggiungi una sezione per iniziare a costruire l’anteprima.</p></section>';
 
   return {
     brand,
     colors,
-    markup: `<header class="preview-site-header"><strong>${escapeHtml(brand)}</strong><nav aria-label="Menu della pagina"><span>La tua pagina</span><span>Contatti</span></nav></header><main class="preview-content">${sectionMarkup || '<section class="preview-section preview-empty"><h2>La tua pagina è pronta a prendere forma</h2><p>Aggiungi una sezione per iniziare a costruire l’anteprima.</p></section>'}</main><footer class="preview-site-footer"><strong>${escapeHtml(brand)}</strong><span>Creato con Landing Builder</span></footer>`,
+    markup: `<header class="preview-site-header">${brandMarkup}<nav aria-label="Menu della pagina"><span>La tua pagina</span><span>Contatti</span></nav></header><main class="preview-content">${sectionMarkup}${emptyMarkup}</main><footer class="preview-site-footer">${brandMarkup}<span>Creato con Landing Builder</span></footer>`,
     spacing: layout === "compact" ? "12px" : "20px",
   };
 }
 
+function createLayerTextStyleRules(layerTextStyles: LayerTextStyles) {
+  const overrides: string[] = [];
+
+  for (const [layerId, style] of Object.entries(layerTextStyles)) {
+    if (!style.color && !style.size) continue;
+
+    const scope = layerId.startsWith("section:") ? "section" : "element";
+    const declarations = [
+      style.color ? `--${scope}-text-color:${layerTextColors[style.color]};` : "",
+      style.size ? `--${scope}-font-scale:${layerTextSizeScales[style.size]};` : "",
+    ].join("");
+    overrides.push(`[data-layer-id="${layerId}"]{${declarations}}`);
+  }
+
+  if (!overrides.length) return "";
+  const responsiveRules = `.preview-section h2{color:var(--element-text-color,var(--section-text-color,var(--preview-ink)));font-size:calc(clamp(22px,4vw,36px)*var(--element-font-scale,var(--section-font-scale,1)))}.preview-hero h2{color:var(--element-text-color,var(--section-text-color,#fff));font-size:calc(clamp(30px,5vw,48px)*var(--element-font-scale,var(--section-font-scale,1)))}.preview-section p{color:var(--element-text-color,var(--section-text-color,#73818a));font-size:calc(14px*var(--element-font-scale,var(--section-font-scale,1)))}.preview-hero p{color:var(--element-text-color,var(--section-text-color,#d4dbe0))}.preview-section button{color:var(--element-text-color,var(--section-text-color,#192f40));font-size:calc(12px*var(--element-font-scale,var(--section-font-scale,1)))}.preview-site-header strong{color:var(--element-text-color,var(--preview-ink));font-size:calc(14px*var(--element-font-scale,1))}.preview-site-footer strong{color:var(--element-text-color,var(--preview-ink));font-size:calc(10px*var(--element-font-scale,1))}.preview-section h2.preview-placeholder,.preview-section p.preview-placeholder{color:var(--element-text-color,var(--section-text-color,#9aa2a6))!important}`;
+  const phoneRules = `@media(max-width:520px){.preview-section h2{font-size:calc(24px*var(--element-font-scale,var(--section-font-scale,1)))}.preview-hero h2{font-size:calc(30px*var(--element-font-scale,var(--section-font-scale,1)))}}`;
+  return `${overrides.join("")}${responsiveRules}${phoneRules}`;
+}
+
+function createSectionStyleRules(
+  sectionAlignments: SectionAlignmentOverrides,
+  sectionSpacings: SectionSpacingOverrides,
+  device: Device,
+) {
+  const sectionIds = new Set(
+    [...Object.keys(sectionAlignments), ...Object.keys(sectionSpacings)]
+      .filter((sectionId): sectionId is SectionId => sectionId in sectionDefinitions),
+  );
+  return [...sectionIds]
+    .map((sectionId) => {
+      const declarations: string[] = [];
+      const alignment = sectionAlignments[sectionId]?.[device];
+      if (alignment) {
+        declarations.push(`text-align:${alignment};`);
+        if (sectionId === "hero") {
+          declarations.push(`align-items:${sectionFlexAlignments[alignment]};`);
+        }
+      }
+      const spacing = getSectionSpacingValue(sectionSpacings, sectionId, device);
+      if (spacing) {
+        declarations.push(`padding:${getSectionPadding(spacing, sectionId === "hero", device)};`);
+      }
+      return declarations.length
+        ? `[data-section-id="${sectionId}"]{${declarations.join("")}}`
+        : "";
+    })
+    .join("");
+}
+
+function createResponsiveSectionStyleCss(
+  sectionAlignments: SectionAlignmentOverrides,
+  sectionSpacings: SectionSpacingOverrides,
+) {
+  const desktopRules = createSectionStyleRules(sectionAlignments, sectionSpacings, "desktop");
+  const tabletRules = createSectionStyleRules(sectionAlignments, sectionSpacings, "tablet");
+  const phoneRules = createSectionStyleRules(sectionAlignments, sectionSpacings, "phone");
+  return `${desktopRules}${tabletRules ? `@media(max-width:760px){${tabletRules}}` : ""}${phoneRules ? `@media(max-width:520px){${phoneRules}}` : ""}`;
+}
+
 function pageCss(input: PreviewInput) {
   const page = createPageMarkup(input);
-  return `:root{--preview-ink:${page.colors.ink};--preview-accent:${page.colors.accent};--preview-paper:${page.colors.paper};--preview-gap:${page.spacing}}*{box-sizing:border-box}html{font-family:Arial,Helvetica,sans-serif}body{margin:0;color:#263d4a;background:var(--preview-paper);line-height:1.55}.preview-site-header,.preview-site-footer{display:flex;min-height:52px;align-items:center;justify-content:space-between;gap:12px;padding:12px 22px;border-bottom:1px solid rgba(36,70,91,.12)}.preview-site-header strong,.preview-site-footer strong{overflow:hidden;color:var(--preview-ink);font-family:Georgia,serif;font-size:14px;text-overflow:ellipsis;white-space:nowrap}.preview-site-header nav{display:flex;gap:16px;color:#78838a;font-size:11px}.preview-content{display:grid;gap:var(--preview-gap);padding:20px}.preview-section{padding:24px;border:1px solid rgba(36,70,91,.11);background:rgba(255,255,255,.55)}.preview-hero{display:flex;min-height:250px;flex-direction:column;align-items:flex-start;justify-content:center;padding:36px;background:var(--preview-ink);color:#fff}.preview-section-kicker{display:block;color:#94772e;font-size:10px;font-weight:800;letter-spacing:.12em;text-transform:uppercase}.preview-hero .preview-section-kicker{color:var(--preview-accent)}.preview-section h2{max-width:90%;margin:8px 0 0;color:var(--preview-ink);font-family:Georgia,serif;font-size:clamp(22px,4vw,36px);font-weight:500;letter-spacing:-.04em;line-height:1.1}.preview-hero h2{color:#fff;font-size:clamp(30px,5vw,48px)}.preview-section p{max-width:540px;margin:10px 0 0;color:#73818a;font-size:14px;line-height:1.7;white-space:pre-wrap}.preview-hero p{color:#d4dbe0}.preview-section button{min-height:38px;margin-top:16px;padding:0 16px;border:0;color:#192f40;background:var(--preview-accent);font-size:12px;font-weight:750}.preview-placeholder{color:#9aa2a6!important;font-style:italic}.preview-site-footer{border-top:1px solid rgba(36,70,91,.12);border-bottom:0;color:#8b969a;font-size:10px}.preview-site-footer strong{font-family:Arial,Helvetica,sans-serif;font-size:10px}.preview-empty{min-height:250px}.preview-empty p{color:#73818a}@media(max-width:520px){.preview-site-header,.preview-site-footer{padding-inline:13px}.preview-site-header nav{gap:8px;font-size:9px}.preview-content{padding:12px}.preview-section{padding:16px}.preview-hero{min-height:200px;padding:20px}.preview-section h2{font-size:24px}.preview-hero h2{font-size:30px}}`;
+  const css = `:root{--preview-ink:${page.colors.ink};--preview-accent:${page.colors.accent};--preview-paper:${page.colors.paper};--preview-gap:${page.spacing}}*{box-sizing:border-box}html{font-family:Arial,Helvetica,sans-serif}body{margin:0;color:#263d4a;background:var(--preview-paper);line-height:1.55}.preview-site-header,.preview-site-footer{display:flex;min-height:52px;align-items:center;justify-content:space-between;gap:12px;padding:12px 22px;border-bottom:1px solid rgba(36,70,91,.12)}.preview-site-header strong,.preview-site-footer strong{overflow:hidden;color:var(--preview-ink);font-family:Georgia,serif;font-size:14px;text-overflow:ellipsis;white-space:nowrap}.preview-site-header nav{display:flex;gap:16px;color:#78838a;font-size:11px}.preview-content{display:grid;gap:var(--preview-gap);padding:20px}.preview-section{padding:24px;border:1px solid rgba(36,70,91,.11);background:rgba(255,255,255,.55)}.preview-hero{display:flex;min-height:250px;flex-direction:column;align-items:flex-start;justify-content:center;padding:36px;background:var(--preview-ink);color:#fff}.preview-section-kicker{display:block;color:#94772e;font-size:10px;font-weight:800;letter-spacing:.12em;text-transform:uppercase}.preview-hero .preview-section-kicker{color:var(--preview-accent)}.preview-section h2{max-width:90%;margin:8px 0 0;color:var(--preview-ink);font-family:Georgia,serif;font-size:clamp(22px,4vw,36px);font-weight:500;letter-spacing:-.04em;line-height:1.1}.preview-hero h2{color:#fff;font-size:clamp(30px,5vw,48px)}.preview-section p{max-width:540px;margin:10px 0 0;color:#73818a;font-size:14px;line-height:1.7;white-space:pre-wrap}.preview-hero p{color:#d4dbe0}.preview-section button,.preview-section .preview-button{display:inline-flex;min-height:38px;align-items:center;margin-top:16px;padding:0 16px;border:0;color:var(--section-button-foreground,var(--section-text-color,#192f40));background:var(--section-button-background,var(--preview-accent));font-size:12px;font-weight:750;text-decoration:none}.preview-placeholder{color:#9aa2a6!important;font-style:italic}.preview-site-footer{border-top:1px solid rgba(36,70,91,.12);border-bottom:0;color:#8b969a;font-size:10px}.preview-site-footer strong{font-family:Arial,Helvetica,sans-serif;font-size:10px}.preview-empty{min-height:250px}.preview-empty p{color:#73818a}@media(max-width:520px){.preview-site-header,.preview-site-footer{padding-inline:13px}.preview-site-header nav{gap:8px;font-size:9px}.preview-content{padding:12px}.preview-section{padding:16px}.preview-hero{min-height:200px;padding:20px}.preview-section h2{font-size:24px}.preview-hero h2{font-size:30px}}`;
+  const imageRules = ".preview-section-image{display:block;max-width:100%;max-height:360px;object-fit:cover}";
+  const backgroundRules = `[data-section-background="paper"]{background:var(--preview-paper);--section-text-color:var(--preview-ink);--section-button-background:var(--preview-accent);--section-button-foreground:var(--preview-ink)}[data-section-background="paper"] .preview-section-kicker{color:var(--preview-ink)}[data-section-background="ink"]{background:var(--preview-ink);--section-text-color:#fff;--section-button-background:var(--preview-accent);--section-button-foreground:var(--preview-ink)}[data-section-background="ink"] .preview-section-kicker{color:var(--preview-accent)}[data-section-background="accent"]{background:var(--preview-accent);--section-text-color:var(--preview-ink);--section-button-background:var(--preview-paper);--section-button-foreground:var(--preview-ink)}[data-section-background="accent"] .preview-section-kicker{color:var(--preview-ink)}`;
+  return `${css}${imageRules}${backgroundRules}${createResponsiveSectionStyleCss(input.sectionAlignments, input.sectionSpacings)}${createLayerTextStyleRules(input.layerTextStyles)}`;
 }
 
 function ensureDocument(html: string) {
@@ -165,10 +349,54 @@ export function createEditableCode(input: PreviewInput): EditableCode {
 }
 
 export function createVisualPreviewDocument(input: PreviewInput) {
-  return createCodePreviewDocument(createEditableCode(input));
+  return createCodePreviewDocument(createEditableCode(input), input.imageAssets);
 }
 
-export function createCodePreviewDocument(code: EditableCode) {
+function rewritePreviewImageReferences(html: string, assets: PreviewImageAsset[]) {
+  const rewrite = (reference: string) => {
+    const asset = findAssetForReference(reference, assets);
+    return asset?.previewUrl;
+  };
+  const withTagSources = html.replace(/<(?:img|source|video|audio|input)\b[^>]*>/gi, (tag) => {
+    let updated = tag;
+    for (const attribute of ["src", "poster", "data"]) {
+      const value = getTagAttribute(updated, attribute);
+      if (value) {
+        const previewUrl = rewrite(value);
+        if (previewUrl) updated = setTagAttribute(updated, attribute, previewUrl);
+      }
+    }
+    return updated.replace(/(\ssrcset\s*=\s*)(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i, (match, prefix, doubleQuoted, singleQuoted, unquoted) => {
+      const srcset = doubleQuoted ?? singleQuoted ?? unquoted ?? "";
+      const rewritten = srcset.replace(
+        /(^|,)(\s*)([^\s,]+)(?=\s|,|$)/g,
+        (candidate: string, separator: string, whitespace: string, reference: string) => {
+        const previewUrl = rewrite(reference);
+        return previewUrl ? `${separator}${whitespace}${previewUrl}` : candidate;
+        },
+      );
+      return `${prefix}"${escapeHtml(rewritten)}"`;
+    });
+  });
+  return withTagSources.replace(/url\(\s*(['"]?)([^'")]+)\1\s*\)/gi, (match, quote, reference) => {
+    const previewUrl = rewrite(reference.trim());
+    return previewUrl ? `url("${escapeHtml(previewUrl)}")` : match;
+  });
+}
+
+function setTagAttribute(tag: string, name: string, value: string) {
+  const attribute = new RegExp(
+    `(\\s${name}\\s*=\\s*)(?:"[^"]*"|'[^']*'|[^\\s>]+)`,
+    "i",
+  );
+  const escapedValue = value.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+  if (attribute.test(tag)) {
+    return tag.replace(attribute, (_match, prefix: string) => `${prefix}"${escapedValue}"`);
+  }
+  return tag.replace(/\s*\/?>$/, (ending) => ` ${name}="${escapedValue}"${ending.trimStart()}`);
+}
+
+export function createCodePreviewDocument(code: EditableCode, imageAssets: PreviewImageAsset[] = []) {
   let document = ensureDocument(code.html);
   const usedStyles = new Set<string>();
   const usedScripts = new Set<string>();
@@ -210,5 +438,6 @@ export function createCodePreviewDocument(code: EditableCode) {
   document = injectIntoDocumentSection(document, "head", remainingStyles);
   document = injectIntoDocumentSection(document, "body", remainingScripts);
   document = document.replace(/<script\b[^>]*>[\s\S]*?(?:<\/script\s*>|$)/gi, "");
+  document = rewritePreviewImageReferences(document, imageAssets);
   return addPreviewPolicy(document, "");
 }

@@ -3,11 +3,20 @@ import {
   getTagAttribute,
   injectIntoDocumentSection,
 } from "@/lib/preview-document";
-import type { EditableCode, ProjectAsset } from "@/lib/studio-data";
+import {
+  maxImageAssetBytes,
+  maxProjectArchiveBytes,
+  maxProjectBytes,
+} from "@/lib/asset-policy";
+import type {
+  EditableCode,
+  ProjectAsset,
+  ProjectImageAsset,
+} from "@/lib/studio-data";
 
 export type ProjectExportFile = {
   name: string;
-  content: string;
+  content: string | Uint8Array;
   mimeType: string;
 };
 
@@ -88,10 +97,145 @@ function escapeAttribute(value: string) {
   return value.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
 }
 
-export function getProjectExportFiles(code: EditableCode): ProjectExportFile[] {
+function rewriteImageReferences(
+  html: string,
+  imageAssets: ProjectImageAsset[],
+  usedAssets: Set<string>,
+) {
+  return html.replace(/<(?:img|source|video|audio|input)\b[^>]*>/gi, (tag) => {
+    let updated = tag;
+    for (const attribute of ["src", "poster", "data"]) {
+      const asset = findAssetForReference(getTagAttribute(updated, attribute), imageAssets);
+      if (!asset) continue;
+      usedAssets.add(asset.id);
+      updated = setTagAttribute(updated, attribute, safeFileName(asset.name));
+    }
+
+    return updated.replace(/(\ssrcset\s*=\s*)(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i, (match, prefix, doubleQuoted, singleQuoted, unquoted) => {
+      const srcset = doubleQuoted ?? singleQuoted ?? unquoted ?? "";
+      const rewritten = srcset.replace(
+        /(^|,)(\s*)([^\s,]+)(?=\s|,|$)/g,
+        (candidate: string, separator: string, whitespace: string, reference: string) => {
+          const asset = findAssetForReference(reference, imageAssets);
+          if (!asset) return candidate;
+          usedAssets.add(asset.id);
+          return `${separator}${whitespace}${safeFileName(asset.name)}`;
+        },
+      );
+      return `${prefix}"${escapeAttribute(rewritten)}"`;
+    });
+  });
+}
+
+function rewriteCssImageReferences(
+  css: string,
+  imageAssets: ProjectImageAsset[],
+  usedAssets: Set<string>,
+) {
+  return css.replace(/url\(\s*['"]?([^'")]+)['"]?\s*\)/gi, (match, reference: string) => {
+    const asset = findAssetForReference(reference.trim(), imageAssets);
+    if (!asset) return match;
+    usedAssets.add(asset.id);
+    const fileName = safeFileName(asset.name).replace(/\\/g, "\\\\").replace(/"/g, "\\\"");
+    return `url("${fileName}")`;
+  });
+}
+
+function rewriteInlineCssImageReferences(
+  html: string,
+  imageAssets: ProjectImageAsset[],
+  usedAssets: Set<string>,
+) {
+  return html
+    .replace(/(<style\b[^>]*>)([\s\S]*?)(<\/style\s*>)/gi, (_match, opening, css, closing) =>
+      `${opening}${rewriteCssImageReferences(css, imageAssets, usedAssets)}${closing}`,
+    )
+    .replace(/\sstyle\s*=\s*(?:"([^"]*)"|'([^']*)')/gi, (match, doubleQuoted, singleQuoted) => {
+      const css = doubleQuoted ?? singleQuoted ?? "";
+      return ` style="${escapeAttribute(rewriteCssImageReferences(css, imageAssets, usedAssets))}"`;
+    });
+}
+
+function replaceImageReference(reference: string, previousName: string, nextName: string) {
+  return findAssetForReference(reference, [{ name: previousName }]) ? nextName : reference;
+}
+
+function replaceImageReferencesInCss(css: string, previousName: string, nextName: string) {
+  return css.replace(
+    /url\(\s*['"]?([^'")]+)['"]?\s*\)/gi,
+    (match: string, reference: string) => {
+      const replacement = replaceImageReference(reference.trim(), previousName, nextName);
+      return replacement === reference.trim() ? match : `url("${replacement}")`;
+    },
+  );
+}
+
+function replaceImageReferencesInHtml(html: string, previousName: string, nextName: string) {
+  const withSources = html.replace(/<(?:img|source|video|audio|input)\b[^>]*>/gi, (tag) => {
+    let updated = tag;
+    for (const attribute of ["src", "poster", "data"]) {
+      const reference = getTagAttribute(updated, attribute);
+      if (reference) {
+        const replacement = replaceImageReference(reference, previousName, nextName);
+        if (replacement !== reference) updated = setTagAttribute(updated, attribute, replacement);
+      }
+    }
+
+    return updated.replace(
+      /(\ssrcset\s*=\s*)(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i,
+      (_match: string, prefix: string, doubleQuoted: string, singleQuoted: string, unquoted: string) => {
+        const srcset = doubleQuoted ?? singleQuoted ?? unquoted ?? "";
+        const rewritten = srcset.replace(
+          /(^|,)(\s*)([^\s,]+)(?=\s|,|$)/g,
+          (candidate: string, separator: string, whitespace: string, reference: string) => {
+            const replacement = replaceImageReference(reference, previousName, nextName);
+            return replacement === reference ? candidate : `${separator}${whitespace}${replacement}`;
+          },
+        );
+        return `${prefix}"${escapeAttribute(rewritten)}"`;
+      },
+    );
+  });
+
+  return withSources
+    .replace(/(<style\b[^>]*>)([\s\S]*?)(<\/style\s*>)/gi, (_match, opening, css, closing) =>
+      `${opening}${replaceImageReferencesInCss(css, previousName, nextName)}${closing}`,
+    )
+    .replace(/\sstyle\s*=\s*(?:"([^"]*)"|'([^']*)')/gi, (_match, doubleQuoted, singleQuoted) => {
+      const css = doubleQuoted ?? singleQuoted ?? "";
+      return ` style="${escapeAttribute(replaceImageReferencesInCss(css, previousName, nextName))}"`;
+    });
+}
+
+export function replaceImageAssetReferences(
+  code: EditableCode,
+  previousName: string,
+  nextName: string,
+): EditableCode {
+  return {
+    ...code,
+    html: replaceImageReferencesInHtml(code.html, previousName, nextName),
+    css: code.css.map((asset) => ({
+      ...asset,
+      content: replaceImageReferencesInCss(asset.content, previousName, nextName),
+    })),
+  };
+}
+
+export function getProjectExportFiles(
+  code: EditableCode,
+  imageAssets: ProjectImageAsset[] = [],
+): ProjectExportFile[] {
   let html = ensureHtmlDocument(rewriteSelectedReferences(code.html, code.css, code.js, true));
+  const usedImageIds = new Set<string>();
+  html = rewriteImageReferences(html, imageAssets, usedImageIds);
+  html = rewriteInlineCssImageReferences(html, imageAssets, usedImageIds);
   const css = code.css
-    .map((asset) => ({ ...asset, name: safeFileName(asset.name) }))
+    .map((asset) => ({
+      ...asset,
+      name: safeFileName(asset.name),
+      content: rewriteCssImageReferences(asset.content, imageAssets, usedImageIds),
+    }))
     .filter((asset) => asset.content || hasAssetReference(html, asset, "css"));
   const js = code.js
     .map((asset) => ({ ...asset, name: safeFileName(asset.name) }))
@@ -114,6 +258,13 @@ export function getProjectExportFiles(code: EditableCode): ProjectExportFile[] {
     { name: safeFileName(code.htmlName || "index.html"), content: html, mimeType: MIME_TYPES.html },
     ...css.map((asset) => ({ name: asset.name, content: asset.content, mimeType: MIME_TYPES.css })),
     ...js.map((asset) => ({ name: asset.name, content: asset.content, mimeType: MIME_TYPES.js })),
+    ...imageAssets
+      .filter((asset) => usedImageIds.has(asset.id))
+      .map((asset) => ({
+        name: safeFileName(asset.name),
+        content: asset.content,
+        mimeType: asset.mimeType,
+      })),
   ];
   const names = new Set<string>();
   for (const file of files) {
@@ -181,7 +332,12 @@ export async function importProjectFiles(files: File[]): Promise<{
   };
 }
 
-function getImportWarnings(html: string, css: ProjectAsset[], js: ProjectAsset[]) {
+export function getImportWarnings(
+  html: string,
+  css: ProjectAsset[],
+  js: ProjectAsset[],
+  imageAssets: ProjectImageAsset[] = [],
+) {
   const missing = new Set<string>();
   const links = html.match(/<link\b[^>]*>/gi) ?? [];
   for (const tag of links) {
@@ -200,22 +356,27 @@ function getImportWarnings(html: string, css: ProjectAsset[], js: ProjectAsset[]
     if (reference && !findAssetForReference(reference, js)) missing.add(reference);
   }
 
-  const unsupportedTags = html.match(/<(?:img|source|video|audio|iframe|object|embed)\b[^>]*>/gi) ?? [];
+  const unsupportedTags = html.match(/<(?:img|source|video|audio)\b[^>]*>/gi) ?? [];
   for (const tag of unsupportedTags) {
     for (const attribute of ["src", "srcset", "poster", "data"]) {
       const reference = getTagAttribute(tag, attribute);
-      if (reference) missing.add(reference);
+      if (reference && !findAssetForReference(reference, imageAssets)) missing.add(reference);
     }
   }
 
-  const cssText = [html, ...css.map((asset) => asset.content)].join("\n");
-  for (const match of cssText.matchAll(/url\(\s*(['"]?)([^'")]+)\1\s*\)/gi)) {
+  for (const match of [html, ...css.map((asset) => asset.content)].join("\n").matchAll(/url\(\s*(['"]?)([^'")]+)\1\s*\)/gi)) {
     const reference = match[2].trim();
-    if (reference && !reference.startsWith("#")) missing.add(reference);
+    if (reference && !reference.startsWith("#") && !findAssetForReference(reference, imageAssets)) missing.add(reference);
   }
+  const cssText = [html, ...css.map((asset) => asset.content)].join("\n");
   for (const match of cssText.matchAll(/@import\s+(?:url\(\s*)?(['"]?)([^'")\s;]+)\1\s*\)?/gi)) {
     const reference = match[2].trim();
     if (reference && !reference.startsWith("#")) missing.add(reference);
+  }
+  const unsupportedEmbeddedTags = html.match(/<(?:iframe|object|embed)\b[^>]*>/gi) ?? [];
+  for (const tag of unsupportedEmbeddedTags) {
+    const reference = getTagAttribute(tag, "src") || getTagAttribute(tag, "data");
+    if (reference) missing.add(reference);
   }
 
   return missing.size
@@ -225,12 +386,26 @@ function getImportWarnings(html: string, css: ProjectAsset[], js: ProjectAsset[]
 
 export async function createProjectZip(files: ProjectExportFile[]) {
   const archive: Record<string, Uint8Array> = {};
-  for (const file of files) archive[file.name] = new TextEncoder().encode(file.content);
+  const encoder = new TextEncoder();
+  let totalBytes = 0;
+  for (const file of files) {
+    const content = typeof file.content === "string" ? encoder.encode(file.content) : file.content;
+    if (content.byteLength > maxImageAssetBytes) {
+      throw new Error(`Il file "${file.name}" supera il limite di 20 MB.`);
+    }
+    totalBytes += content.byteLength;
+    if (totalBytes > maxProjectBytes) {
+      throw new Error("Il progetto supera il limite di 100 MB non compressi.");
+    }
+    archive[file.name] = content;
+  }
   const { zip } = await import("fflate");
   return new Promise<Uint8Array>((resolve, reject) => {
     zip(archive, { level: 6 }, (error, data) => {
       if (error) reject(error);
-      else resolve(data);
+      else if (data.byteLength > maxProjectArchiveBytes) {
+        reject(new Error("Il progetto supera il limite di 100 MB compressi."));
+      } else resolve(data);
     });
   });
 }

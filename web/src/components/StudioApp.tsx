@@ -1,7 +1,9 @@
 "use client";
 
 import Link from "next/link";
+import Image from "next/image";
 import {
+  Fragment,
   useCallback,
   useEffect,
   useMemo,
@@ -11,6 +13,7 @@ import {
   type ChangeEvent,
   type ClipboardEvent,
   type DragEvent,
+  type CSSProperties,
   type FocusEvent,
   type KeyboardEvent,
   type MouseEvent,
@@ -19,32 +22,72 @@ import {
   activities,
   activityHints,
   fieldHints,
+  fieldLabels,
   sectionDefinitions,
   suggestedSections,
   type ContentKey,
   type Device,
   type EditableCode,
+  type LayerTextColor,
+  type LayerTextSize,
+  type LayerTextStyle,
+  type SectionAlignmentOverrides,
+  type SectionBackground,
+  type SectionSpacing,
   type StartMode,
   type Layout,
+  type PreviewImageAsset,
+  type ProjectImageAsset,
   type ProjectContent,
   type SectionId,
+  type SectionTextAlignment,
   type Theme,
   type VisualEditorState,
 } from "@/lib/studio-data";
 import {
   createCodePreviewDocument,
   createEditableCode,
+  getSectionPadding,
+  getSectionSpacingValue,
 } from "@/lib/preview-document";
+import {
+  createLayerTree,
+  getOrderedSectionFields,
+  pruneHiddenLayerIds,
+  pruneLockedLayerIds,
+  pruneLayerTextStyles,
+  pruneSectionAlignments,
+  pruneSectionBackgrounds,
+  pruneSectionButtonLinks,
+  pruneSectionFieldOrders,
+  pruneSectionSpacings,
+  pruneSectionImages,
+  type LayerNode,
+} from "@/lib/layer-model";
 import {
   createProjectZip,
   getProjectExportFiles,
   importProjectFiles,
+  getImportWarnings,
+  replaceImageAssetReferences,
   type ProjectExportFile,
 } from "@/lib/project-files";
 import { createHstudioArchive, readHstudioProject } from "@/lib/hstudio-project";
+import { isSafeLinkHref } from "@/lib/safe-link";
+import {
+  getCodeByteSize,
+  getImageExtension,
+  getImageAssetsByteSize,
+  maxImageAssetBytes,
+  maxImageAssets,
+  maxProjectBytes,
+  normalizeAssetName,
+  readImageAsset,
+  validateImageAsset,
+} from "@/lib/asset-policy";
 import styles from "./StudioApp.module.css";
 
-type Panel = "activity" | "structure" | "appearance" | "code" | "export";
+type Panel = "activity" | "structure" | "appearance" | "layers" | "assets" | "code" | "export";
 type GuidedPathStepId = "activity" | "structure" | "content" | "appearance" | "preview" | "export";
 type EditorHistoryState = {
   past: VisualEditorState[];
@@ -61,6 +104,7 @@ type IconName =
   | "activity"
   | "sections"
   | "appearance"
+  | "layers"
   | "undo"
   | "redo"
   | "code"
@@ -74,13 +118,81 @@ type IconName =
   | "up"
   | "down"
   | "remove"
-  | "grip";
+  | "grip"
+  | "eye"
+  | "eyeOff"
+  | "lock"
+  | "unlock"
+  | "images";
 
 const maxHistoryEntries = 50;
+const invalidLinkMessage = "Usa un URL http/https, mailto o tel oppure un percorso o un'ancora locale validi.";
+const layerTextColorCss: Record<LayerTextColor, string> = {
+  ink: "var(--preview-ink)",
+  muted: "#73818a",
+  accent: "var(--preview-accent)",
+  light: "#fff",
+};
+const layerTextSizeScales: Record<LayerTextSize, string> = {
+  small: "0.85",
+  normal: "1",
+  large: "1.2",
+};
+const layerTextColorOptions: { id: LayerTextColor | null; label: string }[] = [
+  { id: null, label: "Eredita" },
+  { id: "ink", label: "Testo" },
+  { id: "muted", label: "Secondario" },
+  { id: "accent", label: "Accento" },
+  { id: "light", label: "Chiaro" },
+];
+const layerTextSizeOptions: { id: LayerTextSize | null; label: string }[] = [
+  { id: null, label: "Eredita" },
+  { id: "small", label: "Piccola" },
+  { id: "normal", label: "Normale" },
+  { id: "large", label: "Grande" },
+];
+const sectionBackgroundOptions: { id: SectionBackground | null; label: string }[] = [
+  { id: null, label: "Predefinito" },
+  { id: "paper", label: "Chiaro" },
+  { id: "ink", label: "Scuro" },
+  { id: "accent", label: "Accento" },
+];
+type LayerStyleCSSProperties = CSSProperties & {
+  "--section-text-color"?: string;
+  "--section-font-scale"?: string;
+  "--element-text-color"?: string;
+  "--element-font-scale"?: string;
+};
+
+function getLayerStyleVariables(
+  style: LayerTextStyle | undefined,
+  scope: "section" | "element",
+): LayerStyleCSSProperties {
+  if (scope === "section") {
+    return {
+      "--section-text-color": style?.color ? layerTextColorCss[style.color] : undefined,
+      "--section-font-scale": style?.size ? layerTextSizeScales[style.size] : undefined,
+    };
+  }
+  return {
+    "--element-text-color": style?.color ? layerTextColorCss[style.color] : undefined,
+    "--element-font-scale": style?.size ? layerTextSizeScales[style.size] : undefined,
+  };
+}
+
 const initialVisualEditorState: VisualEditorState = {
   activity: "",
   startMode: "suggested",
   sections: [...suggestedSections],
+  hiddenLayerIds: [],
+  lockedLayerIds: [],
+  sectionAlignments: {},
+  sectionBackgrounds: {},
+  sectionButtonLinks: {},
+  sectionSpacings: {},
+  sectionFieldOrders: {},
+  layerTextStyles: {},
+  sectionImages: {},
   content: { brand: "", sections: {} },
   theme: "navy",
   layout: "spacious",
@@ -129,17 +241,40 @@ const themes: { id: Theme; label: string; colors: string[]; accessibleLabel: str
   { id: "olive", label: "Oliva", colors: ["#48533e", "#c2aa68", "#f4f0e2"], accessibleLabel: "Seleziona palette oliva" },
   { id: "plum", label: "Prugna", colors: ["#55404e", "#c7a2a3", "#f6f0ed"], accessibleLabel: "Seleziona palette prugna" },
 ];
-
 const layouts: { id: Layout; label: string; description: string }[] = [
   { id: "spacious", label: "Aria", description: "Più spazio tra le sezioni" },
   { id: "compact", label: "Compatta", description: "Contenuti più vicini" },
 ];
+
+const sectionAlignmentOptions: { id: SectionTextAlignment; label: string }[] = [
+  { id: "left", label: "Sinistra" },
+  { id: "center", label: "Centro" },
+  { id: "right", label: "Destra" },
+];
+const sectionSpacingOptions: { id: SectionSpacing; label: string }[] = [
+  { id: "compact", label: "Compatta" },
+  { id: "comfortable", label: "Standard" },
+  { id: "spacious", label: "Ampia" },
+];
+const sectionFlexAlignments: Record<
+  SectionTextAlignment,
+  "flex-start" | "center" | "flex-end"
+> = {
+  left: "flex-start",
+  center: "center",
+  right: "flex-end",
+};
 
 const devices: { id: Device; label: string; icon: IconName }[] = [
   { id: "desktop", label: "Desktop", icon: "desktop" },
   { id: "tablet", label: "Tablet", icon: "tablet" },
   { id: "phone", label: "Telefono", icon: "phone" },
 ];
+const devicePreviewWidths: Record<Device, number> = {
+  desktop: 980,
+  tablet: 720,
+  phone: 390,
+};
 
 const allSections = Object.keys(sectionDefinitions) as SectionId[];
 const sectionDragType = "application/x-landing-builder-section";
@@ -148,9 +283,31 @@ const panelTitles: Record<Panel, string> = {
   activity: "Attività",
   structure: "Struttura",
   appearance: "Aspetto",
+  layers: "Livelli",
+  assets: "Risorse",
   code: "Modalità codice",
   export: "Esporta progetto",
 };
+
+function toArrayBuffer(bytes: Uint8Array) {
+  const buffer = new ArrayBuffer(bytes.byteLength);
+  new Uint8Array(buffer).set(bytes);
+  return buffer;
+}
+
+function createImagePreviews(images: ProjectImageAsset[]): PreviewImageAsset[] {
+  const previews: PreviewImageAsset[] = [];
+  try {
+    for (const image of images) {
+      const blob = new Blob([toArrayBuffer(image.content)], { type: image.mimeType });
+      previews.push({ ...image, previewUrl: URL.createObjectURL(blob) });
+    }
+    return previews;
+  } catch (error) {
+    previews.forEach((image) => URL.revokeObjectURL(image.previewUrl));
+    throw error;
+  }
+}
 
 const guidedPathSteps: {
   id: GuidedPathStepId;
@@ -228,6 +385,8 @@ function Icon({ name }: { name: IconName }) {
       return <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5h11M9 12h11M9 19h11" /><circle cx="4" cy="5" r="1" /><circle cx="4" cy="12" r="1" /><circle cx="4" cy="19" r="1" /></svg>;
     case "appearance":
       return <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18h1.4a2 2 0 0 0 1.4-3.4 1.8 1.8 0 0 1 1.3-3.1H18a3 3 0 0 0 3-3c0-4.7-4-8.5-9-8.5Z" /><circle cx="7.5" cy="10" r="1" /><circle cx="11" cy="6.8" r="1" /><circle cx="16" cy="8" r="1" /></svg>;
+    case "layers":
+      return <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 9 5-9 5-9-5 9-5Z" /><path d="m3 12 9 5 9-5M3 16l9 5 9-5" /></svg>;
     case "undo":
       return <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 14-5-5 5-5M4 9h9a7 7 0 0 1 0 14h-2" /></svg>;
     case "redo":
@@ -242,6 +401,8 @@ function Icon({ name }: { name: IconName }) {
       return <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>;
     case "add":
       return <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>;
+    case "images":
+      return <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2" /><circle cx="8" cy="9" r="1.5" /><path d="m4 17 5-5 3 3 3-4 5 6" /></svg>;
     case "desktop":
       return <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="1" /><path d="M8 21h8m-4-4v4" /></svg>;
     case "tablet":
@@ -256,6 +417,14 @@ function Icon({ name }: { name: IconName }) {
       return <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6m4-6v6M6 7l1 14h10l1-14M9 7V4h6v3" /></svg>;
     case "grip":
       return <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="5" r="1" /><circle cx="16" cy="5" r="1" /><circle cx="8" cy="12" r="1" /><circle cx="16" cy="12" r="1" /><circle cx="8" cy="19" r="1" /><circle cx="16" cy="19" r="1" /></svg>;
+    case "eye":
+      return <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z" /><circle cx="12" cy="12" r="2.5" /></svg>;
+    case "eyeOff":
+      return <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18M10.6 6.2A10.7 10.7 0 0 1 12 6c6.5 0 10 6 10 6a16 16 0 0 1-3.1 3.8M6.2 6.2C3.5 8 2 12 2 12s3.5 6 10 6c1 0 1.9-.2 2.7-.5M9.9 9.9a3 3 0 0 0 4.2 4.2" /></svg>;
+    case "lock":
+      return <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2" /><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3" /></svg>;
+    case "unlock":
+      return <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2" /><path d="M8 10V7a4 4 0 0 1 7.5-2M12 14v3" /></svg>;
   }
 }
 
@@ -292,12 +461,156 @@ function IconButton({
   );
 }
 
+function LayerTreeItem({
+  node,
+  depth,
+  siblingIndex = 0,
+  siblingCount = 1,
+  selectedLayerIds,
+  hiddenLayerIds,
+  lockedLayerIds,
+  effectiveLockedLayerIds,
+  siblingIds = [],
+  inheritedHidden = false,
+  inheritedLocked = false,
+  onSelect,
+  onToggleVisibility,
+  onToggleLock,
+  onMoveElement,
+}: {
+  node: LayerNode;
+  depth: number;
+  siblingIndex?: number;
+  siblingCount?: number;
+  selectedLayerIds: string[];
+  hiddenLayerIds: string[];
+  lockedLayerIds: string[];
+  effectiveLockedLayerIds: Set<string>;
+  siblingIds?: string[];
+  inheritedHidden?: boolean;
+  inheritedLocked?: boolean;
+  onSelect: (node: LayerNode, additive: boolean) => void;
+  onToggleVisibility: (node: LayerNode) => void;
+  onToggleLock: (node: LayerNode) => void;
+  onMoveElement: (sectionId: SectionId, field: ContentKey, direction: -1 | 1) => void;
+}) {
+  const isHidden = inheritedHidden || hiddenLayerIds.includes(node.id);
+  const isLocked = inheritedLocked || lockedLayerIds.includes(node.id);
+  const childNodes = node.children ?? [];
+  const reorderTarget =
+    node.sectionId && node.field
+      ? { sectionId: node.sectionId, field: node.field }
+      : null;
+  return (
+    <li className={styles.layerTreeItem}>
+      <div
+        className={`${styles.layerTreeRow}${reorderTarget ? ` ${styles.layerTreeRowReorderable}` : ""}`}
+        data-layer-kind={node.kind}
+      >
+        <button
+          className={styles.layerTreeButton}
+          type="button"
+          data-depth={depth}
+          aria-pressed={selectedLayerIds.includes(node.id)}
+          onClick={(event) => onSelect(node, event.ctrlKey || event.metaKey)}
+        >
+          {node.label}
+        </button>
+        {reorderTarget && (
+          <>
+            <IconButton
+              name="up"
+              label={`Sposta ${node.label} in alto`}
+              disabled={
+                isLocked ||
+                siblingIndex === 0 ||
+                effectiveLockedLayerIds.has(siblingIds[siblingIndex - 1] ?? "")
+              }
+              className={styles.layerOrderButton}
+              onClick={() => onMoveElement(reorderTarget.sectionId, reorderTarget.field, -1)}
+            />
+            <IconButton
+              name="down"
+              label={`Sposta ${node.label} in basso`}
+              disabled={
+                isLocked ||
+                siblingIndex >= siblingCount - 1 ||
+                effectiveLockedLayerIds.has(siblingIds[siblingIndex + 1] ?? "")
+              }
+              className={styles.layerOrderButton}
+              onClick={() => onMoveElement(reorderTarget.sectionId, reorderTarget.field, 1)}
+            />
+          </>
+        )}
+        {node.kind !== "page" && (
+          <>
+            <IconButton
+              name={isHidden ? "eyeOff" : "eye"}
+              label={
+                inheritedHidden
+                  ? `Visibilità ereditata · ${node.label}`
+                  : `${isHidden ? "Mostra" : "Nascondi"} ${node.label}`
+              }
+              pressed={isHidden}
+              disabled={inheritedHidden}
+              className={styles.layerVisibilityButton}
+              onClick={() => onToggleVisibility(node)}
+            />
+            <IconButton
+              name={isLocked ? "lock" : "unlock"}
+              label={
+                inheritedLocked
+                  ? `Blocco ereditato · ${node.label}`
+                  : `${isLocked ? "Sblocca" : "Blocca"} ${node.label}`
+              }
+              pressed={isLocked}
+              disabled={inheritedLocked}
+              className={styles.layerLockButton}
+              onClick={() => onToggleLock(node)}
+            />
+          </>
+        )}
+      </div>
+      {childNodes.length ? (
+        <ol className={styles.layerTreeChildren}>
+          {childNodes.map((child, index) => (
+            <LayerTreeItem
+              key={child.id}
+              node={child}
+              depth={depth + 1}
+              siblingIndex={index}
+              siblingCount={childNodes.length}
+              siblingIds={childNodes.map((item) => item.id)}
+              selectedLayerIds={selectedLayerIds}
+              hiddenLayerIds={hiddenLayerIds}
+              lockedLayerIds={lockedLayerIds}
+              effectiveLockedLayerIds={effectiveLockedLayerIds}
+              inheritedHidden={isHidden}
+              inheritedLocked={isLocked}
+              onSelect={onSelect}
+              onToggleVisibility={onToggleVisibility}
+              onToggleLock={onToggleLock}
+              onMoveElement={onMoveElement}
+            />
+          ))}
+        </ol>
+      ) : null}
+    </li>
+  );
+}
+
 function InlineText({
   value,
   placeholder,
   label,
   className,
   multiline = false,
+  layerId,
+  style,
+  selected = false,
+  locked = false,
+  link,
+  onSelect,
   onCommit,
 }: {
   value: string;
@@ -305,9 +618,15 @@ function InlineText({
   label: string;
   className?: string;
   multiline?: boolean;
+  layerId?: string;
+  style?: LayerStyleCSSProperties;
+  selected?: boolean;
+  locked?: boolean;
+  link?: { href: string; openInNewTab: boolean };
+  onSelect?: () => void;
   onCommit: (value: string) => void;
 }) {
-  function selectPlaceholder(element: HTMLSpanElement) {
+  function selectPlaceholder(element: HTMLElement) {
     if (value || element.textContent !== placeholder) return;
     const selection = window.getSelection();
     const range = document.createRange();
@@ -316,7 +635,8 @@ function InlineText({
     selection?.addRange(range);
   }
 
-  function handleMouseDown(event: MouseEvent<HTMLSpanElement>) {
+  function handleMouseDown(event: MouseEvent<HTMLElement>) {
+    if (locked) return;
     const element = event.currentTarget;
     if (value || element.textContent !== placeholder) return;
     event.preventDefault();
@@ -324,12 +644,14 @@ function InlineText({
     selectPlaceholder(element);
   }
 
-  function commit(event: FocusEvent<HTMLSpanElement>) {
+  function commit(event: FocusEvent<HTMLElement>) {
+    if (locked) return;
     const text = event.currentTarget.innerText.replace(/\r\n/g, "\n").trimEnd();
-    onCommit(text === placeholder ? "" : text);
+    const nextValue = text === placeholder ? "" : text;
+    if (nextValue !== value) onCommit(nextValue);
   }
 
-  function handleKeyDown(event: KeyboardEvent<HTMLSpanElement>) {
+  function handleKeyDown(event: KeyboardEvent<HTMLElement>) {
     if (event.key === "Escape") {
       event.currentTarget.textContent = value || placeholder;
       event.currentTarget.blur();
@@ -339,7 +661,7 @@ function InlineText({
     }
   }
 
-  function pastePlainText(event: ClipboardEvent<HTMLSpanElement>) {
+  function pastePlainText(event: ClipboardEvent<HTMLElement>) {
     event.preventDefault();
     const text = event.clipboardData.getData("text/plain");
     const selection = window.getSelection();
@@ -356,28 +678,74 @@ function InlineText({
     selection.addRange(range);
   }
 
-  return (
-    <span
-      className={`${styles.inlineText}${!value ? ` ${styles.inlinePlaceholder}` : ""}${className ? ` ${className}` : ""}`}
-      contentEditable="true"
-      suppressContentEditableWarning
-      role="textbox"
-      aria-label={label}
-      aria-multiline={multiline}
-      onFocus={(event) => selectPlaceholder(event.currentTarget)}
-      onMouseDown={handleMouseDown}
-      onClick={(event) => selectPlaceholder(event.currentTarget)}
-      onBlur={commit}
-      onKeyDown={handleKeyDown}
-      onPaste={pastePlainText}
+  const editableTextProps = {
+    className: `${styles.inlineText}${!value ? ` ${styles.inlinePlaceholder}` : ""}${className ? ` ${className}` : ""}`,
+    contentEditable: !locked,
+    "aria-readonly": locked || undefined,
+    suppressContentEditableWarning: true,
+    role: "textbox" as const,
+    "aria-label": label,
+    "aria-multiline": multiline,
+    "data-layer-id": layerId,
+    "data-layer-kind": layerId ? "element" : undefined,
+    "data-selected-layer": selected ? "true" : undefined,
+    "data-layer-locked": locked ? "true" : undefined,
+    style,
+    onFocus: (event: FocusEvent<HTMLElement>) => {
+      if (!locked) {
+        selectPlaceholder(event.currentTarget);
+        onSelect?.();
+      }
+    },
+    onMouseDown: handleMouseDown,
+    onClick: (event: MouseEvent<HTMLElement>) => {
+      if (link) {
+        event.preventDefault();
+        return;
+      }
+      if (!locked) {
+        selectPlaceholder(event.currentTarget);
+        onSelect?.();
+      }
+    },
+    onBlur: commit,
+    onKeyDown: handleKeyDown,
+    onPaste: pastePlainText,
+  };
+  const text = value || placeholder;
+
+  return link ? (
+    <a
+      {...editableTextProps}
+      href={link.href}
+      target={link.openInNewTab ? "_blank" : undefined}
+      rel={link.openInNewTab ? "noopener noreferrer" : undefined}
     >
-      {value || placeholder}
-    </span>
+      {text}
+    </a>
+  ) : (
+    <span {...editableTextProps}>{text}</span>
   );
 }
 
 function getSectionValues(content: ProjectContent, sectionId: SectionId) {
   return content.sections[sectionId] ?? {};
+}
+
+function getSectionAlignment(
+  sectionAlignments: SectionAlignmentOverrides,
+  sectionId: SectionId,
+  device: Device,
+) {
+  const overrides = sectionAlignments[sectionId];
+  if (overrides?.[device]) return overrides[device];
+  if (device === "phone" && overrides?.tablet) return overrides.tablet;
+  return overrides?.desktop;
+}
+
+function getDefaultSectionSpacing(sectionId: SectionId, layout: Layout): SectionSpacing {
+  if (layout === "compact") return "compact";
+  return sectionId === "hero" ? "spacious" : "comfortable";
 }
 
 function getHstudioFileName(htmlName: string) {
@@ -391,12 +759,29 @@ function getHstudioFileName(htmlName: string) {
 
 export function StudioApp() {
   const [visualHistory, dispatchVisualHistory] = useReducer(editorHistoryReducer, initialEditorHistoryState);
-  const { activity, startMode, sections, content, theme, layout } = visualHistory.present;
+  const {
+    activity,
+    startMode,
+    sections,
+    hiddenLayerIds,
+    lockedLayerIds,
+    sectionAlignments,
+    sectionBackgrounds,
+    sectionButtonLinks,
+    sectionSpacings,
+    sectionFieldOrders,
+    layerTextStyles,
+    sectionImages,
+    content,
+    theme,
+    layout,
+  } = visualHistory.present;
   const canUndo = visualHistory.past.length > 0;
   const canRedo = visualHistory.future.length > 0;
   const [search, setSearch] = useState("");
   const [activePanel, setActivePanel] = useState<Panel | null>(null);
   const [device, setDevice] = useState<Device>("desktop");
+  const [previewWidthPx, setPreviewWidthPx] = useState(devicePreviewWidths.desktop);
   const [codeMode, setCodeMode] = useState(false);
   const [draftCode, setDraftCode] = useState<EditableCode>({
     html: "",
@@ -410,12 +795,27 @@ export function StudioApp() {
   const [importWarnings, setImportWarnings] = useState<string[]>([]);
   const [importError, setImportError] = useState("");
   const [fileMessage, setFileMessage] = useState("");
+  const [assetMessage, setAssetMessage] = useState("");
+  const [assetError, setAssetError] = useState("");
+  const [isImportingAssets, setIsImportingAssets] = useState(false);
+  const [imageAssets, setImageAssets] = useState<PreviewImageAsset[]>([]);
   const [structureMessage, setStructureMessage] = useState("");
   const [isImporting, setIsImporting] = useState(false);
   const [isExportingZip, setIsExportingZip] = useState(false);
   const [isSavingProject, setIsSavingProject] = useState(false);
   const [isFileDrag, setIsFileDrag] = useState(false);
   const [draggedSection, setDraggedSection] = useState<SectionId | null>(null);
+  const [selectedLayerIds, setSelectedLayerIds] = useState(["page"]);
+  const [layerMessage, setLayerMessage] = useState("");
+  const [linkDraft, setLinkDraft] = useState<{
+    sectionId: SectionId;
+    href: string;
+    openInNewTab: boolean;
+  } | null>(null);
+  const [linkValidationState, setLinkValidationState] = useState<{
+    sectionId: SectionId;
+    message: string;
+  } | null>(null);
   const [contextMenu, setContextMenu] = useState<{
     x: number;
     y: number;
@@ -423,14 +823,115 @@ export function StudioApp() {
   } | null>(null);
   const importInputRef = useRef<HTMLInputElement>(null);
   const hstudioInputRef = useRef<HTMLInputElement>(null);
+  const imageInputRef = useRef<HTMLInputElement>(null);
+  const replaceImageInputRef = useRef<HTMLInputElement>(null);
+  const imageAssetsRef = useRef(imageAssets);
+  const replacingImageIdRef = useRef<string | null>(null);
   const contextMenuRef = useRef<HTMLDivElement>(null);
 
   const selectedActivity = activities.find((item) => item.id === activity);
+  const layerTree = useMemo(
+    () => createLayerTree(sections, sectionFieldOrders),
+    [sections, sectionFieldOrders],
+  );
+  const layerNodesById = useMemo(() => {
+    const nodes = new Map<string, LayerNode>();
+    const visit = (node: LayerNode) => {
+      nodes.set(node.id, node);
+      node.children?.forEach(visit);
+    };
+    visit(layerTree);
+    return nodes;
+  }, [layerTree]);
+  const layerLockState = useMemo(() => {
+    const effective = new Set<string>();
+    const inherited = new Set<string>();
+    const visit = (node: LayerNode, parentLocked = false) => {
+      if (parentLocked) inherited.add(node.id);
+      const isLocked = parentLocked || lockedLayerIds.includes(node.id);
+      if (isLocked) effective.add(node.id);
+      node.children?.forEach((child) => visit(child, isLocked));
+    };
+    visit(layerTree);
+    return { effective, inherited };
+  }, [layerTree, lockedLayerIds]);
+  const effectiveLockedLayerIds = layerLockState.effective;
+  const inheritedLockedLayerIds = layerLockState.inherited;
+  const hasLockedSelectedLayers = selectedLayerIds.some((id) => effectiveLockedLayerIds.has(id));
+  const selectedStyleIds = selectedLayerIds.flatMap((id) => {
+    const styleId = layerNodesById.get(id)?.styleId;
+    return styleId ? [styleId] : [];
+  });
+  const canEditSelectedLayerStyles =
+    selectedStyleIds.length > 0 &&
+    selectedStyleIds.length === selectedLayerIds.length &&
+    !hasLockedSelectedLayers;
+  const selectedSectionIds = sections.filter((sectionId) =>
+    selectedLayerIds.includes(`section:${sectionId}`),
+  );
+  const selectedLayersAreSections =
+    selectedSectionIds.length > 0 &&
+    selectedSectionIds.length === selectedLayerIds.length &&
+    !hasLockedSelectedLayers;
+  const selectedSectionBackgroundValues = new Set(
+    selectedSectionIds.map((sectionId) => sectionBackgrounds[sectionId] ?? "default"),
+  );
+  const selectedSectionBackground =
+    selectedSectionBackgroundValues.size === 1 ? [...selectedSectionBackgroundValues][0] : "mixed";
+  const selectedButtonSectionId =
+    selectedLayerIds.length === 1
+      ? sections.find((sectionId) => selectedLayerIds[0] === `element:${sectionId}:button`)
+      : undefined;
+  const selectedButtonLink = selectedButtonSectionId
+    ? sectionButtonLinks[selectedButtonSectionId]
+    : undefined;
+  const activeLinkDraft =
+    selectedButtonSectionId && linkDraft?.sectionId === selectedButtonSectionId
+      ? linkDraft
+      : undefined;
+  const linkHrefDraft = activeLinkDraft?.href ?? selectedButtonLink?.href ?? "";
+  const linkOpenInNewTabDraft =
+    activeLinkDraft?.openInNewTab ?? selectedButtonLink?.openInNewTab ?? false;
+  const linkValidationError =
+    selectedButtonSectionId && linkValidationState?.sectionId === selectedButtonSectionId
+      ? linkValidationState.message
+      : "";
+  const selectedAlignments = new Set(
+    selectedSectionIds.map((sectionId) => getSectionAlignment(sectionAlignments, sectionId, device) ?? "left"),
+  );
+  const selectedSectionAlignment =
+    selectedAlignments.size === 1 ? [...selectedAlignments][0] : null;
+  const hasInheritedSectionAlignment =
+    device !== "desktop" &&
+    selectedSectionIds.some((sectionId) => !sectionAlignments[sectionId]?.[device]);
+  const selectedSpacings = new Set(
+    selectedSectionIds.map(
+      (sectionId) =>
+        getSectionSpacingValue(sectionSpacings, sectionId, device) ?? getDefaultSectionSpacing(sectionId, layout),
+    ),
+  );
+  const selectedSectionSpacing = selectedSpacings.size === 1 ? [...selectedSpacings][0] : null;
+  const hasInheritedSectionSpacing =
+    device !== "desktop" &&
+    selectedSectionIds.some((sectionId) => !sectionSpacings[sectionId]?.[device]);
+  const selectedLayerTextColors = new Set<LayerTextColor | "inherit">(
+    selectedStyleIds.map((id) => layerTextStyles[id]?.color ?? "inherit"),
+  );
+  const selectedLayerTextSizes = new Set<LayerTextSize | "inherit">(
+    selectedStyleIds.map((id) => layerTextStyles[id]?.size ?? "inherit"),
+  );
+  const selectedLayerTextColor =
+    selectedLayerTextColors.size === 1 ? [...selectedLayerTextColors][0] : "mixed";
+  const selectedLayerTextSize =
+    selectedLayerTextSizes.size === 1 ? [...selectedLayerTextSizes][0] : "mixed";
   const filteredActivities = useMemo(() => {
     const query = search.trim().toLocaleLowerCase("it");
     return activities.filter((item) => item.label.toLocaleLowerCase("it").includes(query));
   }, [search]);
-  const codePreview = useMemo(() => createCodePreviewDocument(draftCode), [draftCode]);
+  const codePreview = useMemo(
+    () => createCodePreviewDocument(draftCode, imageAssets),
+    [draftCode, imageAssets],
+  );
   const exportFiles = useMemo(
     () =>
       getProjectExportFiles(
@@ -439,15 +940,24 @@ export function StudioApp() {
           : createEditableCode({
               activity: selectedActivity?.label ?? "",
               content,
+              hiddenLayerIds,
+              layerTextStyles,
               layout,
+              sectionAlignments,
+              sectionBackgrounds,
+              sectionButtonLinks,
+              sectionFieldOrders,
+              sectionSpacings,
+              imageAssets,
+              sectionImages,
               sections,
               theme,
             }),
+        imageAssets,
       ),
-    [codeMode, content, draftCode, layout, sections, selectedActivity?.label, theme],
+    [codeMode, content, draftCode, hiddenLayerIds, imageAssets, layerTextStyles, layout, sectionAlignments, sectionBackgrounds, sectionButtonLinks, sectionFieldOrders, sectionImages, sectionSpacings, sections, selectedActivity?.label, theme],
   );
-  const previewWidth =
-    device === "desktop" ? "min(100%, 980px)" : device === "tablet" ? "min(100%, 720px)" : "min(100%, 390px)";
+  const previewWidth = `min(100%, ${previewWidthPx}px)`;
   const missingContentCount =
     (content.brand.trim() ? 0 : 1) +
     sections.reduce(
@@ -519,6 +1029,23 @@ export function StudioApp() {
     return () => window.removeEventListener("beforeunload", warnBeforeLeaving);
   }, [hasUnsavedChanges]);
 
+  useEffect(() => {
+    imageAssetsRef.current = imageAssets;
+  }, [imageAssets]);
+
+  useEffect(() => () => {
+    imageAssetsRef.current.forEach((asset) => URL.revokeObjectURL(asset.previewUrl));
+  }, []);
+
+  function updateImageAssets(nextAssets: PreviewImageAsset[]) {
+    const retainedUrls = new Set(nextAssets.map((asset) => asset.previewUrl));
+    imageAssetsRef.current.forEach((asset) => {
+      if (!retainedUrls.has(asset.previewUrl)) URL.revokeObjectURL(asset.previewUrl);
+    });
+    imageAssetsRef.current = nextAssets;
+    setImageAssets(nextAssets);
+  }
+
   function commitVisualChange(next: VisualEditorState) {
     dispatchVisualHistory({ type: "commit", next });
     markUnsaved();
@@ -539,6 +1066,7 @@ export function StudioApp() {
   }
 
   function updateBrand(value: string) {
+    if (effectiveLockedLayerIds.has("element:brand")) return;
     if (content.brand === value) return;
     commitVisualChange({
       ...visualHistory.present,
@@ -546,8 +1074,73 @@ export function StudioApp() {
     });
   }
 
+  function updateSelectedSectionBackground(background: SectionBackground | null) {
+    if (hasLockedSelectedLayers) return;
+    if (
+      selectedSectionIds.every(
+        (sectionId) => sectionBackgrounds[sectionId] === (background ?? undefined),
+      )
+    ) {
+      return;
+    }
+
+    const nextBackgrounds = { ...sectionBackgrounds };
+    for (const sectionId of selectedSectionIds) {
+      if (background) nextBackgrounds[sectionId] = background;
+      else delete nextBackgrounds[sectionId];
+    }
+    commitVisualChange({
+      ...visualHistory.present,
+      sectionBackgrounds: nextBackgrounds,
+    });
+  }
+
+  function applySelectedButtonLink() {
+    if (!selectedButtonSectionId || hasLockedSelectedLayers) return;
+    const href = linkHrefDraft.trim();
+    if (!isSafeLinkHref(href)) {
+      setLinkValidationState({ sectionId: selectedButtonSectionId, message: invalidLinkMessage });
+      return;
+    }
+
+    const currentLink = sectionButtonLinks[selectedButtonSectionId];
+    if (
+      currentLink?.href === href &&
+      currentLink.openInNewTab === linkOpenInNewTabDraft
+    ) {
+      setLinkValidationState(null);
+      setLinkDraft(null);
+      return;
+    }
+    commitVisualChange({
+      ...visualHistory.present,
+      sectionButtonLinks: {
+        ...sectionButtonLinks,
+        [selectedButtonSectionId]: {
+          href,
+          openInNewTab: linkOpenInNewTabDraft,
+        },
+      },
+    });
+    setLinkDraft(null);
+    setLinkValidationState(null);
+  }
+
+  function removeSelectedButtonLink() {
+    if (!selectedButtonSectionId || hasLockedSelectedLayers || !selectedButtonLink) return;
+    const nextButtonLinks = { ...sectionButtonLinks };
+    delete nextButtonLinks[selectedButtonSectionId];
+    commitVisualChange({
+      ...visualHistory.present,
+      sectionButtonLinks: nextButtonLinks,
+    });
+    setLinkDraft(null);
+    setLinkValidationState(null);
+  }
+
   function updateSectionContent(sectionId: SectionId, key: ContentKey, value: string) {
-    if (content.sections[sectionId]?.[key] === value) return;
+    if (effectiveLockedLayerIds.has(`element:${sectionId}:${key}`)) return;
+    if ((content.sections[sectionId]?.[key] ?? "") === value) return;
     commitVisualChange({
       ...visualHistory.present,
       content: {
@@ -563,11 +1156,46 @@ export function StudioApp() {
     });
   }
 
+  function updateSectionImage(sectionId: SectionId, assetId: string) {
+    const nextImages = { ...sectionImages };
+    if (!assetId) {
+      delete nextImages[sectionId];
+    } else {
+      if (!imageAssets.some((asset) => asset.id === assetId)) return;
+      nextImages[sectionId] = { assetId, altText: "" };
+    }
+    commitVisualChange({
+      ...visualHistory.present,
+      sectionImages: nextImages,
+    });
+  }
+
+  function updateSectionImageAlt(sectionId: SectionId, altText: string) {
+    const current = sectionImages[sectionId];
+    if (!current || current.altText === altText) return;
+    commitVisualChange({
+      ...visualHistory.present,
+      sectionImages: {
+        ...sectionImages,
+        [sectionId]: { ...current, altText },
+      },
+    });
+  }
+
   function createCurrentCode(): EditableCode {
     return createEditableCode({
       activity: selectedActivity?.label ?? "",
       content,
+      hiddenLayerIds,
+      layerTextStyles,
       layout,
+      sectionAlignments,
+      sectionBackgrounds,
+      sectionButtonLinks,
+      sectionFieldOrders,
+      sectionSpacings,
+      imageAssets,
+      sectionImages,
       sections,
       theme,
     });
@@ -575,6 +1203,193 @@ export function StudioApp() {
 
   function togglePanel(panel: Panel) {
     setActivePanel((current) => (current === panel ? null : panel));
+  }
+
+  function selectLayer(node: LayerNode, additive = false) {
+    if (additive) {
+      if (node.kind === "page") {
+        setLayerMessage("La pagina non può essere combinata con altri livelli.");
+        return;
+      }
+      setSelectedLayerIds((current) => {
+        const selected = current.includes("page") ? [] : current;
+        if (selected.includes(node.id)) {
+          const next = selected.filter((id) => id !== node.id);
+          return next.length ? next : [node.id];
+        }
+        return [...selected, node.id];
+      });
+    } else {
+      setSelectedLayerIds([node.id]);
+    }
+    setLayerMessage("");
+    if (codeMode) return;
+
+    const target = Array.from(document.querySelectorAll<HTMLElement>("[data-layer-id]"))
+      .find((element) => element.dataset.layerId === node.id);
+    target?.scrollIntoView({ block: "center" });
+    if (target?.isContentEditable && !additive && !effectiveLockedLayerIds.has(node.id)) target.focus();
+  }
+
+  function selectLayerId(id: string) {
+    if (effectiveLockedLayerIds.has(id)) return;
+    setSelectedLayerIds([id]);
+    setLayerMessage("");
+  }
+
+  function updateSelectedLayerTextColor(color: LayerTextColor | null) {
+    if (hasLockedSelectedLayers) return;
+    let changed = false;
+    const nextStyles = { ...layerTextStyles };
+    for (const styleId of selectedStyleIds) {
+      const current = nextStyles[styleId] ?? {};
+      if (current.color === (color ?? undefined)) continue;
+      const next = { ...current };
+      if (color) next.color = color;
+      else delete next.color;
+      if (next.color === undefined && next.size === undefined) delete nextStyles[styleId];
+      else nextStyles[styleId] = next;
+      changed = true;
+    }
+    if (!changed) return;
+    commitVisualChange({ ...visualHistory.present, layerTextStyles: nextStyles });
+  }
+
+  function updateSelectedLayerTextSize(size: LayerTextSize | null) {
+    if (hasLockedSelectedLayers) return;
+    let changed = false;
+    const nextStyles = { ...layerTextStyles };
+    for (const styleId of selectedStyleIds) {
+      const current = nextStyles[styleId] ?? {};
+      if (current.size === (size ?? undefined)) continue;
+      const next = { ...current };
+      if (size) next.size = size;
+      else delete next.size;
+      if (next.color === undefined && next.size === undefined) delete nextStyles[styleId];
+      else nextStyles[styleId] = next;
+      changed = true;
+    }
+    if (!changed) return;
+    commitVisualChange({ ...visualHistory.present, layerTextStyles: nextStyles });
+  }
+
+  function updateSelectedSectionAlignment(alignment: SectionTextAlignment) {
+    if (hasLockedSelectedLayers) return;
+    if (
+      selectedSectionIds.every(
+        (sectionId) => (getSectionAlignment(sectionAlignments, sectionId, device) ?? "left") === alignment,
+      )
+    ) {
+      return;
+    }
+    const nextAlignments = { ...sectionAlignments };
+    for (const sectionId of selectedSectionIds) {
+      nextAlignments[sectionId] = {
+        ...sectionAlignments[sectionId],
+        [device]: alignment,
+      };
+    }
+    commitVisualChange({
+      ...visualHistory.present,
+      sectionAlignments: nextAlignments,
+    });
+  }
+
+  function resetSelectedSectionAlignment() {
+    if (hasLockedSelectedLayers) return;
+    if (!selectedSectionIds.some((sectionId) => sectionAlignments[sectionId]?.[device])) return;
+    const nextAlignments = { ...sectionAlignments };
+    for (const sectionId of selectedSectionIds) {
+      const current = nextAlignments[sectionId];
+      if (!current?.[device]) continue;
+      const overrides = { ...current };
+      delete overrides[device];
+      if (Object.keys(overrides).length) nextAlignments[sectionId] = overrides;
+      else delete nextAlignments[sectionId];
+    }
+    commitVisualChange({
+      ...visualHistory.present,
+      sectionAlignments: nextAlignments,
+    });
+  }
+
+  function updateSelectedSectionSpacing(spacing: SectionSpacing) {
+    if (hasLockedSelectedLayers) return;
+    if (
+      selectedSectionIds.every(
+        (sectionId) =>
+          (getSectionSpacingValue(sectionSpacings, sectionId, device) ?? getDefaultSectionSpacing(sectionId, layout)) === spacing,
+      )
+    ) {
+      return;
+    }
+    const nextSpacings = { ...sectionSpacings };
+    for (const sectionId of selectedSectionIds) {
+      nextSpacings[sectionId] = {
+        ...sectionSpacings[sectionId],
+        [device]: spacing,
+      };
+    }
+    commitVisualChange({
+      ...visualHistory.present,
+      sectionSpacings: nextSpacings,
+    });
+  }
+
+  function resetSelectedSectionSpacing() {
+    if (hasLockedSelectedLayers) return;
+    if (!selectedSectionIds.some((sectionId) => sectionSpacings[sectionId]?.[device])) return;
+    const nextSpacings = { ...sectionSpacings };
+    for (const sectionId of selectedSectionIds) {
+      const current = nextSpacings[sectionId];
+      if (!current?.[device]) continue;
+      const overrides = { ...current };
+      delete overrides[device];
+      if (Object.keys(overrides).length) nextSpacings[sectionId] = overrides;
+      else delete nextSpacings[sectionId];
+    }
+    commitVisualChange({
+      ...visualHistory.present,
+      sectionSpacings: nextSpacings,
+    });
+  }
+
+  function toggleLayerVisibility(node: LayerNode) {
+    if (node.kind === "page") return;
+    const nextHiddenLayerIds = hiddenLayerIds.includes(node.id)
+      ? hiddenLayerIds.filter((id) => id !== node.id)
+      : [...hiddenLayerIds, node.id];
+    commitVisualChange({
+      ...visualHistory.present,
+      hiddenLayerIds: nextHiddenLayerIds,
+    });
+    setStructureMessage(
+      `${node.label} ${nextHiddenLayerIds.includes(node.id) ? "nascosto" : "mostrato"}.`,
+    );
+  }
+
+  function toggleLayerLock(node: LayerNode) {
+    if (node.kind === "page" || inheritedLockedLayerIds.has(node.id)) return;
+    const nextLockedLayerIds = lockedLayerIds.includes(node.id)
+      ? lockedLayerIds.filter((id) => id !== node.id)
+      : [...lockedLayerIds, node.id];
+    commitVisualChange({
+      ...visualHistory.present,
+      lockedLayerIds: nextLockedLayerIds,
+    });
+    setLayerMessage(
+      `${node.label} ${nextLockedLayerIds.includes(node.id) ? "bloccato" : "sbloccato"}.`,
+    );
+  }
+
+  function isSectionLocked(sectionId: SectionId) {
+    return effectiveLockedLayerIds.has(`section:${sectionId}`);
+  }
+
+  function hasLockedLayerInSection(sectionId: SectionId) {
+    return lockedLayerIds.some(
+      (id) => id === `section:${sectionId}` || id.startsWith(`element:${sectionId}:`),
+    );
   }
 
   function focusFirstContentField() {
@@ -620,11 +1435,25 @@ export function StudioApp() {
     if (mode === startMode && nextSections.length === sections.length && nextSections.every((item, index) => item === sections[index])) {
       return;
     }
+    if (pruneLockedLayerIds(lockedLayerIds, nextSections).length !== lockedLayerIds.length) {
+      setStructureMessage("Sblocca i livelli prima di cambiare la struttura iniziale.");
+      return;
+    }
     commitVisualChange({
       ...visualHistory.present,
       startMode: mode,
       sections: nextSections,
+      hiddenLayerIds: pruneHiddenLayerIds(hiddenLayerIds, nextSections),
+      lockedLayerIds: pruneLockedLayerIds(lockedLayerIds, nextSections),
+      sectionAlignments: pruneSectionAlignments(sectionAlignments, nextSections),
+      sectionBackgrounds: pruneSectionBackgrounds(sectionBackgrounds, nextSections),
+      sectionButtonLinks: pruneSectionButtonLinks(sectionButtonLinks, nextSections),
+      sectionFieldOrders: pruneSectionFieldOrders(sectionFieldOrders, nextSections),
+      sectionSpacings: pruneSectionSpacings(sectionSpacings, nextSections),
+      layerTextStyles: pruneLayerTextStyles(layerTextStyles, nextSections),
+      sectionImages: pruneSectionImages(sectionImages, nextSections),
     });
+    setSelectedLayerIds(["page"]);
     setStructureMessage(
       mode === "suggested"
         ? "Struttura suggerita pronta da personalizzare."
@@ -644,6 +1473,7 @@ export function StudioApp() {
   function moveSection(index: number, direction: -1 | 1) {
     const destination = index + direction;
     if (destination < 0 || destination >= sections.length) return;
+    if (isSectionLocked(sections[index]) || isSectionLocked(sections[destination])) return;
 
     const nextSections = [...sections];
     [nextSections[index], nextSections[destination]] = [nextSections[destination], nextSections[index]];
@@ -656,6 +1486,7 @@ export function StudioApp() {
 
   function reorderSection(source: SectionId, target: SectionId) {
     if (source === target) return;
+    if (isSectionLocked(source) || isSectionLocked(target)) return;
     const sourceIndex = sections.indexOf(source);
     const targetIndex = sections.indexOf(target);
     if (sourceIndex < 0 || targetIndex < 0) return;
@@ -669,11 +1500,52 @@ export function StudioApp() {
     setStructureMessage("Ordine delle sezioni aggiornato.");
   }
 
-  function removeSection(sectionId: SectionId) {
-    if (!sections.includes(sectionId)) return;
+  function moveSectionField(sectionId: SectionId, field: ContentKey, direction: -1 | 1) {
+    if (isSectionLocked(sectionId) || effectiveLockedLayerIds.has(`element:${sectionId}:${field}`)) return;
+    const currentOrder = getOrderedSectionFields(sectionId, sectionFieldOrders);
+    const sourceIndex = currentOrder.indexOf(field);
+    const targetIndex = sourceIndex + direction;
+    if (sourceIndex < 0 || targetIndex < 0 || targetIndex >= currentOrder.length) return;
+    if (effectiveLockedLayerIds.has(`element:${sectionId}:${currentOrder[targetIndex]}`)) return;
+
+    const nextOrder = [...currentOrder];
+    [nextOrder[sourceIndex], nextOrder[targetIndex]] = [nextOrder[targetIndex], nextOrder[sourceIndex]];
+    const nextOrders = { ...sectionFieldOrders };
+    const defaultOrder = sectionDefinitions[sectionId].fields;
+    if (nextOrder.every((item, index) => item === defaultOrder[index])) {
+      delete nextOrders[sectionId];
+    } else {
+      nextOrders[sectionId] = nextOrder;
+    }
+
     commitVisualChange({
       ...visualHistory.present,
-      sections: sections.filter((item) => item !== sectionId),
+      sectionFieldOrders: nextOrders,
+    });
+    setStructureMessage(`${fieldLabels[field]} spostato nella sezione.`);
+  }
+
+  function removeSection(sectionId: SectionId) {
+    if (!sections.includes(sectionId) || hasLockedLayerInSection(sectionId)) return;
+    const nextSections = sections.filter((item) => item !== sectionId);
+    commitVisualChange({
+      ...visualHistory.present,
+      sections: nextSections,
+      hiddenLayerIds: pruneHiddenLayerIds(hiddenLayerIds, nextSections),
+      lockedLayerIds: pruneLockedLayerIds(lockedLayerIds, nextSections),
+      sectionAlignments: pruneSectionAlignments(sectionAlignments, nextSections),
+      sectionBackgrounds: pruneSectionBackgrounds(sectionBackgrounds, nextSections),
+      sectionButtonLinks: pruneSectionButtonLinks(sectionButtonLinks, nextSections),
+      sectionFieldOrders: pruneSectionFieldOrders(sectionFieldOrders, nextSections),
+      sectionSpacings: pruneSectionSpacings(sectionSpacings, nextSections),
+      layerTextStyles: pruneLayerTextStyles(layerTextStyles, nextSections),
+      sectionImages: pruneSectionImages(sectionImages, nextSections),
+    });
+    setSelectedLayerIds((current) => {
+      const remaining = current.filter(
+        (id) => id !== `section:${sectionId}` && !id.startsWith(`element:${sectionId}:`),
+      );
+      return remaining.length ? remaining : ["page"];
     });
     setStructureMessage(`${sectionDefinitions[sectionId].label} rimossa dalla struttura.`);
     setContextMenu(null);
@@ -757,13 +1629,18 @@ export function StudioApp() {
     setFileMessage("");
     try {
       const imported = await importProjectFiles(files);
-      dispatchVisualHistory({ type: "reset" });
+      dispatchVisualHistory({ type: "load", state: initialVisualEditorState });
+      updateImageAssets([]);
       setDraftCode(imported.code);
       setCodeMode(true);
       setCodeDirty(true);
       setPendingCodeExit(false);
       setActivePanel("code");
+      setSelectedLayerIds(["page"]);
+      setLayerMessage("");
       setImportWarnings(imported.warnings);
+      setAssetMessage("");
+      setAssetError("");
       setHasUnsavedChanges(true);
       setFileMessage(
         `Progetto "${imported.code.htmlName}" importato. Puoi modificarlo in modalità codice ed esportarlo.`,
@@ -773,6 +1650,166 @@ export function StudioApp() {
     } finally {
       setIsImporting(false);
     }
+  }
+
+  async function importImageFiles(files: File[]) {
+    if (!files.length) return;
+    setIsImportingAssets(true);
+    setAssetMessage("");
+    setAssetError("");
+    try {
+      if (imageAssets.length + files.length > maxImageAssets) {
+        throw new Error("Il progetto può contenere al massimo 200 immagini.");
+      }
+
+      const currentCode = codeMode ? draftCode : createCurrentCode();
+      const currentBytes = getCodeByteSize(currentCode) + getImageAssetsByteSize(imageAssets);
+      const incomingBytes = files.reduce((total, file) => total + file.size, 0);
+      if (currentBytes + incomingBytes > maxProjectBytes) {
+        throw new Error("Le immagini superano il limite di 100 MB non compressi per progetto.");
+      }
+
+      const names = new Set([
+        ...imageAssets.map((asset) => asset.name.toLocaleLowerCase("en")),
+        ...currentCode.css.map((asset) => asset.name.toLocaleLowerCase("en")),
+        ...currentCode.js.map((asset) => asset.name.toLocaleLowerCase("en")),
+        currentCode.htmlName.toLocaleLowerCase("en"),
+      ]);
+      const imported: ProjectImageAsset[] = [];
+      for (const file of files) {
+        const name = normalizeAssetName(file.name);
+        const key = name.toLocaleLowerCase("en");
+        if (names.has(key)) {
+          throw new Error(`Il nome "${name}" è duplicato o collide con un altro file del progetto.`);
+        }
+        names.add(key);
+        if (file.size > maxImageAssetBytes) {
+          throw new Error(`Il file "${name}" supera il limite di 20 MB.`);
+        }
+        imported.push(await readImageAsset(file));
+      }
+
+      const incoming = createImagePreviews(imported);
+      const nextAssets = [...imageAssets, ...incoming];
+      if (getCodeByteSize(currentCode) + getImageAssetsByteSize(nextAssets) > maxProjectBytes) {
+        incoming.forEach((asset) => URL.revokeObjectURL(asset.previewUrl));
+        throw new Error("Le immagini superano il limite di 100 MB non compressi per progetto.");
+      }
+      updateImageAssets(nextAssets);
+      if (codeMode) {
+        setImportWarnings(getImportWarnings(draftCode.html, draftCode.css, draftCode.js, nextAssets));
+      }
+      markUnsaved();
+      setAssetMessage(`${imported.length} ${imported.length === 1 ? "immagine aggiunta" : "immagini aggiunte"} alla libreria.`);
+    } catch (error) {
+      setAssetError(error instanceof Error ? error.message : "Importazione delle immagini non riuscita.");
+    } finally {
+      setIsImportingAssets(false);
+    }
+  }
+
+  async function replaceImageAsset(file: File | undefined) {
+    const assetId = replacingImageIdRef.current;
+    replacingImageIdRef.current = null;
+    if (!file || !assetId) return;
+    setIsImportingAssets(true);
+    setAssetMessage("");
+    setAssetError("");
+    try {
+      const existing = imageAssets.find((asset) => asset.id === assetId);
+      if (!existing) throw new Error("L'immagine da sostituire non è più disponibile.");
+      const currentCode = codeMode ? draftCode : createCurrentCode();
+      if (
+        getCodeByteSize(currentCode) +
+          getImageAssetsByteSize(imageAssets) -
+          existing.content.byteLength +
+          file.size >
+        maxProjectBytes
+      ) {
+        throw new Error("La sostituzione supererebbe il limite di 100 MB non compressi per progetto.");
+      }
+
+      const readAsset = await readImageAsset(file);
+      const replacementName = readAsset.mimeType === existing.mimeType
+        ? existing.name
+        : normalizeAssetName(
+            `${existing.name.replace(/\.[^.]+$/, "")}.${getImageExtension(readAsset.mimeType)}`,
+          );
+      const reservedNames = [
+        ...imageAssets.filter((asset) => asset.id !== existing.id).map((asset) => asset.name),
+        ...currentCode.css.map((asset) => asset.name),
+        ...currentCode.js.map((asset) => asset.name),
+        currentCode.htmlName,
+      ].map((name) => name.toLocaleLowerCase("en"));
+      if (reservedNames.includes(replacementName.toLocaleLowerCase("en"))) {
+        throw new Error(`Il nome "${replacementName}" collide con un altro file del progetto.`);
+      }
+      const replacement = validateImageAsset({
+        ...readAsset,
+        id: existing.id,
+        name: replacementName,
+      });
+      const preview = createImagePreviews([replacement])[0];
+      if (
+        getCodeByteSize(currentCode) +
+          getImageAssetsByteSize(imageAssets) -
+          existing.content.byteLength +
+          replacement.content.byteLength >
+        maxProjectBytes
+      ) {
+        URL.revokeObjectURL(preview.previewUrl);
+        throw new Error("La sostituzione supererebbe il limite di 100 MB non compressi per progetto.");
+      }
+      const nextAssets = imageAssets.map((asset) => asset.id === assetId ? preview : asset);
+      updateImageAssets(nextAssets);
+      const nextCode = codeMode
+        ? replaceImageAssetReferences(draftCode, existing.name, replacement.name)
+        : draftCode;
+      if (codeMode && nextCode !== draftCode) {
+        setDraftCode(nextCode);
+        setCodeDirty(true);
+      }
+      if (codeMode) {
+        setImportWarnings(getImportWarnings(nextCode.html, nextCode.css, nextCode.js, nextAssets));
+      }
+      markUnsaved();
+      setAssetMessage(`Immagine "${existing.name}" sostituita.`);
+    } catch (error) {
+      setAssetError(error instanceof Error ? error.message : "Sostituzione dell'immagine non riuscita.");
+    } finally {
+      setIsImportingAssets(false);
+    }
+  }
+
+  function removeImageAsset(assetId: string) {
+    if (Object.values(sectionImages).some((image) => image?.assetId === assetId)) {
+      setAssetError("Rimuovi prima l'immagine dalle sezioni a cui è assegnata.");
+      return;
+    }
+    const asset = imageAssets.find((image) => image.id === assetId);
+    if (!asset) return;
+    const nextAssets = imageAssets.filter((image) => image.id !== assetId);
+    updateImageAssets(nextAssets);
+    setAssetError("");
+    if (codeMode) {
+      setImportWarnings(getImportWarnings(draftCode.html, draftCode.css, draftCode.js, nextAssets));
+    }
+    markUnsaved();
+    setAssetMessage(`Immagine "${asset.name}" rimossa dalla libreria.`);
+  }
+
+  function handleImageFiles(event: ChangeEvent<HTMLInputElement>) {
+    const input = event.currentTarget;
+    const files = Array.from(input.files ?? []);
+    input.value = "";
+    void importImageFiles(files);
+  }
+
+  function handleImageReplacement(event: ChangeEvent<HTMLInputElement>) {
+    const input = event.currentTarget;
+    const file = input.files?.[0];
+    input.value = "";
+    void replaceImageAsset(file);
   }
 
   function handleImportFiles(event: ChangeEvent<HTMLInputElement>) {
@@ -796,13 +1833,19 @@ export function StudioApp() {
     setFileMessage("");
     try {
       const project = await readHstudioProject(file);
+      const previews = createImagePreviews(project.images);
       dispatchVisualHistory({ type: "load", state: project.visual });
+      updateImageAssets(previews);
       setDraftCode(project.code);
       setCodeMode(project.mode === "code");
       setCodeDirty(false);
       setPendingCodeExit(false);
       setActivePanel(project.mode === "code" ? "code" : null);
+      setSelectedLayerIds(["page"]);
+      setLayerMessage("");
       setHasUnsavedChanges(false);
+      setAssetError("");
+      setAssetMessage(`${project.images.length} ${project.images.length === 1 ? "immagine caricata" : "immagini caricate"} nella libreria.`);
       setFileMessage(`Progetto "${file.name}" aperto.`);
     } catch (error) {
       setImportError(error instanceof Error ? error.message : "Apertura del progetto non riuscita.");
@@ -816,6 +1859,15 @@ export function StudioApp() {
     const file = input.files?.[0];
     input.value = "";
     if (file) void openHstudioProject(file);
+  }
+
+  function assertSectionImageAltText() {
+    const missing = Object.entries(sectionImages).find(([, image]) => !image?.altText.trim());
+    if (missing) {
+      throw new Error(
+        `Inserisci il testo alternativo per l'immagine assegnata a "${sectionDefinitions[missing[0] as SectionId].label}".`,
+      );
+    }
   }
 
   function handleFileDragEnter(event: DragEvent<HTMLDivElement>) {
@@ -844,7 +1896,10 @@ export function StudioApp() {
 
   function downloadProjectFile(file: ProjectExportFile) {
     try {
-      const blob = new Blob([file.content], { type: file.mimeType });
+      assertSectionImageAltText();
+      const blob = new Blob([
+        typeof file.content === "string" ? file.content : toArrayBuffer(file.content),
+      ], { type: file.mimeType });
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
@@ -865,6 +1920,7 @@ export function StudioApp() {
     setImportError("");
     setFileMessage("");
     try {
+      assertSectionImageAltText();
       const archive = await createProjectZip(exportFiles);
       const htmlName = exportFiles[0]?.name ?? "index.html";
       const archiveName = `${htmlName.replace(/\.html?$/i, "") || "landing-page"}.zip`;
@@ -890,11 +1946,18 @@ export function StudioApp() {
     setImportError("");
     setFileMessage("");
     try {
+      assertSectionImageAltText();
       const code = codeMode ? draftCode : createCurrentCode();
       const archive = await createHstudioArchive({
         mode: codeMode ? "code" : "visual",
         visual: visualHistory.present,
         code,
+        images: imageAssets.map(({ id, name, mimeType, content }) => ({
+          id,
+          name,
+          mimeType,
+          content,
+        })),
       });
       const archiveName = getHstudioFileName(code.htmlName);
       const blob = new Blob([new Uint8Array(archive)], { type: "application/zip" });
@@ -932,6 +1995,7 @@ export function StudioApp() {
   }
 
   function focusSectionText(sectionId: SectionId) {
+    if (isSectionLocked(sectionId)) return;
     setContextMenu(null);
     window.requestAnimationFrame(() => {
       document
@@ -941,6 +2005,10 @@ export function StudioApp() {
   }
 
   function startSectionDrag(event: DragEvent<HTMLButtonElement>, sectionId: SectionId) {
+    if (isSectionLocked(sectionId)) {
+      event.preventDefault();
+      return;
+    }
     event.dataTransfer.effectAllowed = "move";
     event.dataTransfer.setData(sectionDragType, sectionId);
     event.dataTransfer.setData("text/plain", sectionId);
@@ -951,7 +2019,15 @@ export function StudioApp() {
     const rawSourceId =
       event.dataTransfer.getData(sectionDragType) || event.dataTransfer.getData("text/plain");
     const sourceId = allSections.find((sectionId) => sectionId === rawSourceId);
-    if (!sourceId || !sections.includes(sourceId)) return;
+    if (
+      !sourceId ||
+      !sections.includes(sourceId) ||
+      isSectionLocked(sourceId) ||
+      isSectionLocked(targetId)
+    ) {
+      setDraggedSection(null);
+      return;
+    }
     event.preventDefault();
     event.stopPropagation();
     reorderSection(sourceId, targetId);
@@ -959,6 +2035,10 @@ export function StudioApp() {
   }
 
   function renderVisualPreview() {
+    const hiddenLayers = new Set(hiddenLayerIds);
+    const visibleSections = sections.filter(
+      (sectionId) => !hiddenLayers.has(`section:${sectionId}`),
+    );
     return (
       <div
         className={styles.previewPage}
@@ -969,38 +2049,150 @@ export function StudioApp() {
         onContextMenu={openContextMenu}
       >
         <header className={styles.previewHeader}>
-          <InlineText
-            value={content.brand}
-            placeholder="Il nome della tua attività"
-            label="Nome dell'attività"
-            className={styles.previewBrand}
-            onCommit={updateBrand}
-          />
+          {!hiddenLayers.has("element:brand") && (
+            <InlineText
+              value={content.brand}
+              placeholder="Il nome della tua attività"
+              label="Nome dell'attività"
+              className={styles.previewBrand}
+              layerId="element:brand"
+              style={getLayerStyleVariables(layerTextStyles["element:brand"], "element")}
+              selected={selectedLayerIds.includes("element:brand")}
+              locked={effectiveLockedLayerIds.has("element:brand")}
+              onSelect={() => selectLayerId("element:brand")}
+              onCommit={updateBrand}
+            />
+          )}
           <nav aria-label="Menu della pagina"><span>La tua pagina</span><span>Contatti</span></nav>
         </header>
-        <main className={styles.previewContent}>
+        <main
+          className={styles.previewContent}
+          data-layer-id="page"
+          data-layer-kind="page"
+          data-selected-layer={selectedLayerIds.includes("page") ? "true" : undefined}
+          onClick={(event) => {
+            if (event.target === event.currentTarget) selectLayerId("page");
+          }}
+        >
           {sections.length === 0 && (
             <section className={styles.previewEmpty}>
               <h2>La tua pagina è pronta a prendere forma</h2>
               <p>Aggiungi una sezione dalla toolbar o con il tasto destro.</p>
             </section>
           )}
-          {sections.map((sectionId, index) => {
+          {visibleSections.map((sectionId, index) => {
             const definition = sectionDefinitions[sectionId];
             const values = getSectionValues(content, sectionId);
             const isHero = sectionId === "hero";
+            const sectionLocked = isSectionLocked(sectionId);
             const titlePlaceholder = isHero ? "Il titolo della tua landing page" : "Titolo della sezione";
             const bodyPlaceholder = "Aggiungi qui le informazioni che vuoi condividere.";
             const hints = activity ? activityHints[activity]?.[sectionId] : undefined;
+            const alignment = getSectionAlignment(sectionAlignments, sectionId, device);
+            const spacing = getSectionSpacingValue(sectionSpacings, sectionId, device);
+            const sectionStyle = {
+              ...getLayerStyleVariables(layerTextStyles[`section:${sectionId}`], "section"),
+              ...(alignment
+                ? {
+                    textAlign: alignment,
+                    alignItems: isHero ? sectionFlexAlignments[alignment] : undefined,
+                  }
+                : {}),
+              ...(spacing ? { padding: getSectionPadding(spacing, isHero, device) } : {}),
+            };
+            const renderSectionField = (field: ContentKey) => {
+              switch (field) {
+                case "title":
+                  return hiddenLayers.has(`element:${sectionId}:title`) ? null : (
+                    <h2>
+                      <InlineText
+                        value={values.title ?? ""}
+                        placeholder={titlePlaceholder}
+                        label={`Titolo · ${definition.label}`}
+                        className={styles.previewTitle}
+                        layerId={`element:${sectionId}:title`}
+                        style={getLayerStyleVariables(
+                          layerTextStyles[`element:${sectionId}:title`],
+                          "element",
+                        )}
+                        selected={selectedLayerIds.includes(`element:${sectionId}:title`)}
+                        locked={effectiveLockedLayerIds.has(`element:${sectionId}:title`)}
+                        onSelect={() => selectLayerId(`element:${sectionId}:title`)}
+                        onCommit={(value) => updateSectionContent(sectionId, "title", value)}
+                      />
+                    </h2>
+                  );
+                case "body":
+                  return hiddenLayers.has(`element:${sectionId}:body`) ? null : (
+                    <p>
+                      <InlineText
+                        value={values.body ?? ""}
+                        placeholder={hints?.body ?? fieldHints[sectionId]?.body ?? fieldHints.default?.body ?? bodyPlaceholder}
+                        label={`Testo · ${definition.label}`}
+                        className={styles.previewBody}
+                        multiline
+                        layerId={`element:${sectionId}:body`}
+                        style={getLayerStyleVariables(
+                          layerTextStyles[`element:${sectionId}:body`],
+                          "element",
+                        )}
+                        selected={selectedLayerIds.includes(`element:${sectionId}:body`)}
+                        locked={effectiveLockedLayerIds.has(`element:${sectionId}:body`)}
+                        onSelect={() => selectLayerId(`element:${sectionId}:body`)}
+                        onCommit={(value) => updateSectionContent(sectionId, "body", value)}
+                      />
+                    </p>
+                  );
+                case "button":
+                  return hiddenLayers.has(`element:${sectionId}:button`) ? null : (
+                    <InlineText
+                      value={values.button ?? ""}
+                      placeholder={hints?.button ?? fieldHints[sectionId]?.button ?? fieldHints.default?.button ?? "Il tuo pulsante"}
+                      label={`Pulsante · ${definition.label}`}
+                      className={styles.previewButton}
+                      layerId={`element:${sectionId}:button`}
+                      style={getLayerStyleVariables(
+                        layerTextStyles[`element:${sectionId}:button`],
+                        "element",
+                      )}
+                      selected={selectedLayerIds.includes(`element:${sectionId}:button`)}
+                      locked={effectiveLockedLayerIds.has(`element:${sectionId}:button`)}
+                      link={sectionButtonLinks[sectionId]}
+                      onSelect={() => selectLayerId(`element:${sectionId}:button`)}
+                      onCommit={(value) => updateSectionContent(sectionId, "button", value)}
+                    />
+                  );
+              }
+              return null;
+            };
+            const sectionImage = sectionImages[sectionId];
+            const sectionImageAsset = sectionImage
+              ? imageAssets.find((asset) => asset.id === sectionImage.assetId)
+              : undefined;
 
             return (
               <section
                 className={`${styles.previewSection}${isHero ? ` ${styles.previewHero}` : ""}${draggedSection === sectionId ? ` ${styles.isDragging}` : ""}`}
                 data-section-id={sectionId}
+                data-layer-id={`section:${sectionId}`}
+                data-layer-kind="section"
+                data-section-background={sectionBackgrounds[sectionId]}
+                data-selected-layer={selectedLayerIds.includes(`section:${sectionId}`) ? "true" : undefined}
+                data-layer-locked={sectionLocked ? "true" : undefined}
+                style={Object.keys(sectionStyle).length ? sectionStyle : undefined}
                 key={sectionId}
+                onClick={(event) => {
+                  const target = event.target instanceof Element ? event.target : null;
+                  if (!target?.closest('[data-layer-kind="element"]')) {
+                    selectLayerId(`section:${sectionId}`);
+                  }
+                }}
                 onDragOver={(event) => {
                   const types = Array.from(event.dataTransfer.types);
-                  if (types.includes(sectionDragType) || types.includes("text/plain")) {
+                  if (
+                    !sectionLocked &&
+                    (types.includes(sectionDragType) || types.includes("text/plain"))
+                  ) {
                     event.preventDefault();
                   }
                 }}
@@ -1009,7 +2201,8 @@ export function StudioApp() {
                 <button
                   className={styles.dragHandle}
                   type="button"
-                  draggable
+                  draggable={!sectionLocked}
+                  disabled={sectionLocked}
                   aria-label={`Trascina per riordinare ${definition.label}`}
                   title={`Trascina per riordinare ${definition.label}`}
                   onDragStart={(event) => startSectionDrag(event, sectionId)}
@@ -1020,49 +2213,37 @@ export function StudioApp() {
                 <span className={styles.sectionKicker}>
                   {isHero ? selectedActivity?.label ?? "La tua attività" : definition.label}
                 </span>
-                <h2>
-                  <InlineText
-                    value={values.title ?? ""}
-                    placeholder={titlePlaceholder}
-                    label={`Titolo · ${definition.label}`}
-                    className={styles.previewTitle}
-                    onCommit={(value) => updateSectionContent(sectionId, "title", value)}
-                  />
-                </h2>
-                {definition.fields.includes("body") && (
-                  <p>
-                    <InlineText
-                      value={values.body ?? ""}
-                      placeholder={hints?.body ?? fieldHints[sectionId]?.body ?? fieldHints.default?.body ?? bodyPlaceholder}
-                      label={`Testo · ${definition.label}`}
-                      className={styles.previewBody}
-                      multiline
-                      onCommit={(value) => updateSectionContent(sectionId, "body", value)}
-                    />
-                  </p>
-                )}
-                {definition.fields.some((field) => field === "button") && (
-                  <InlineText
-                    value={values.button ?? ""}
-                    placeholder={hints?.button ?? fieldHints[sectionId]?.button ?? fieldHints.default?.button ?? "Il tuo pulsante"}
-                    label={`Pulsante · ${definition.label}`}
-                    className={styles.previewButton}
-                    onCommit={(value) => updateSectionContent(sectionId, "button", value)}
+                {sectionImageAsset && (
+                  <Image
+                    className={styles.previewSectionImage}
+                    src={sectionImageAsset.previewUrl}
+                    alt={sectionImage?.altText ?? ""}
+                    width={600}
+                    height={400}
+                    unoptimized
                   />
                 )}
+                {getOrderedSectionFields(sectionId, sectionFieldOrders).map((field) => (
+                  <Fragment key={field}>{renderSectionField(field)}</Fragment>
+                ))}
                 <span className={styles.sectionNumber}>{String(index + 1).padStart(2, "0")}</span>
               </section>
             );
           })}
         </main>
         <footer className={styles.previewFooter}>
-          <InlineText
-            value={content.brand}
-            placeholder="Il nome della tua attività"
-            label="Nome dell'attività nel piè di pagina"
-            className={styles.previewBrand}
-            onCommit={updateBrand}
-          />
+          {!hiddenLayers.has("element:brand") && (
+            <InlineText
+              value={content.brand}
+              placeholder="Il nome della tua attività"
+              label="Nome dell'attività nel piè di pagina"
+              className={styles.previewBrand}
+              layerId="element:brand"
+              selected={selectedLayerIds.includes("element:brand")}
+              onSelect={() => selectLayerId("element:brand")}
+              onCommit={updateBrand}
+            />
+          )}
           <span>Creato con Landing Builder</span>
         </footer>
       </div>
@@ -1122,7 +2303,10 @@ export function StudioApp() {
                 name={item.icon}
                 label={`Anteprima ${item.label.toLocaleLowerCase("it")}`}
                 pressed={device === item.id}
-                onClick={() => setDevice(item.id)}
+                onClick={() => {
+                  setDevice(item.id);
+                  setPreviewWidthPx(devicePreviewWidths[item.id]);
+                }}
               />
             ))}
           </div>
@@ -1165,6 +2349,25 @@ export function StudioApp() {
         aria-label="Seleziona un progetto .hstudio"
         onChange={handleHstudioFile}
       />
+      <input
+        ref={imageInputRef}
+        className={styles.hiddenInput}
+        type="file"
+        accept=".png,.jpg,.jpeg,.webp,.gif,.svg,image/png,image/jpeg,image/webp,image/gif,image/svg+xml"
+        multiple
+        tabIndex={-1}
+        aria-label="Seleziona immagini da aggiungere alla libreria"
+        onChange={handleImageFiles}
+      />
+      <input
+        ref={replaceImageInputRef}
+        className={styles.hiddenInput}
+        type="file"
+        accept=".png,.jpg,.jpeg,.webp,.gif,.svg,image/png,image/jpeg,image/webp,image/gif,image/svg+xml"
+        tabIndex={-1}
+        aria-label="Seleziona un'immagine sostitutiva"
+        onChange={handleImageReplacement}
+      />
 
       <div className={styles.workspace}>
         <nav className={styles.toolRail} role="toolbar" aria-label="Strumenti visuali">
@@ -1172,11 +2375,14 @@ export function StudioApp() {
             ["activity", "activity"],
             ["structure", "sections"],
             ["appearance", "appearance"],
+            ["layers", "layers"],
+            ["assets", "images"],
           ] as const).map(([panel, icon]) => (
             <IconButton
               key={panel}
               name={icon}
               label={panelTitles[panel]}
+              disabled={panel === "layers" && codeMode}
               pressed={activePanel === panel}
               onClick={() => togglePanel(panel)}
             />
@@ -1210,13 +2416,26 @@ export function StudioApp() {
             <span className={styles.canvasHint}>
               {codeMode ? "Anteprima isolata · gli script non vengono eseguiti" : "Seleziona un testo per modificarlo direttamente"}
             </span>
+            <label className={styles.previewWidthControl}>
+              <span className={styles.previewWidthLabel}>Larghezza</span>
+              <input
+                type="range"
+                min={320}
+                max={1280}
+                step={10}
+                value={previewWidthPx}
+                aria-label="Larghezza anteprima"
+                onChange={(event) => setPreviewWidthPx(Number(event.currentTarget.value))}
+              />
+              <output>{previewWidthPx} px</output>
+            </label>
           </div>
           <div className={styles.canvasViewport} data-device={device}>
             {codeMode ? (
               <iframe
                 className={styles.codePreview}
                 title="Anteprima isolata della landing page"
-                sandbox=""
+                sandbox="allow-same-origin"
                 srcDoc={codePreview}
                 style={{ width: previewWidth }}
               />
@@ -1280,6 +2499,116 @@ export function StudioApp() {
               </section>
             )}
 
+            {activePanel === "layers" && (
+              <section aria-labelledby="layers-panel-title">
+                <h3 id="layers-panel-title">Livelli della pagina</h3>
+                <p className={styles.panelHint}>Seleziona un livello per raggiungerlo nel canvas. Usa Ctrl/Cmd+clic per selezionare più livelli; Aspetto mostrerà solo le proprietà condivise. I pulsanti su/giù riordinano i contenuti, l&apos;occhio ne gestisce la visibilità e il lucchetto impedisce le modifiche anche ai discendenti.</p>
+                <ol className={styles.layerTree} aria-label="Gerarchia dei livelli">
+                  <LayerTreeItem
+                    node={layerTree}
+                    depth={0}
+                    selectedLayerIds={selectedLayerIds}
+                    hiddenLayerIds={hiddenLayerIds}
+                    lockedLayerIds={lockedLayerIds}
+                    effectiveLockedLayerIds={effectiveLockedLayerIds}
+                    onSelect={selectLayer}
+                    onToggleVisibility={toggleLayerVisibility}
+                    onToggleLock={toggleLayerLock}
+                    onMoveElement={moveSectionField}
+                  />
+                </ol>
+                {layerMessage && <p className={styles.panelHint} role="status">{layerMessage}</p>}
+              </section>
+            )}
+
+            {activePanel === "assets" && (
+              <section
+                aria-labelledby="assets-panel-title"
+                onDragEnter={(event) => {
+                  if (!Array.from(event.dataTransfer.types).includes("Files")) return;
+                  event.stopPropagation();
+                  setIsFileDrag(false);
+                }}
+                onDragOver={(event) => {
+                  if (!Array.from(event.dataTransfer.types).includes("Files")) return;
+                  event.preventDefault();
+                  event.stopPropagation();
+                  event.dataTransfer.dropEffect = "copy";
+                }}
+                onDrop={(event) => {
+                  const files = Array.from(event.dataTransfer.files);
+                  if (!files.length) return;
+                  event.preventDefault();
+                  event.stopPropagation();
+                  setIsFileDrag(false);
+                  void importImageFiles(files);
+                }}
+              >
+                <h3 id="assets-panel-title">Libreria immagini</h3>
+                <p className={styles.panelHint}>
+                  Risorse locali PNG, JPEG, WebP, GIF e SVG sanificati. Massimo 20 MB ciascuna e 200 per progetto. Trascina qui le immagini per aggiungerle.
+                </p>
+                <button
+                  className={styles.zipButton}
+                  type="button"
+                  disabled={isImportingAssets || imageAssets.length >= maxImageAssets}
+                  onClick={() => imageInputRef.current?.click()}
+                >
+                  {isImportingAssets ? "Elaborazione immagini…" : "Aggiungi immagini"}
+                </button>
+                {assetError && <p className={styles.panelHint} role="alert">{assetError}</p>}
+                {assetMessage && <p className={styles.panelHint} role="status">{assetMessage}</p>}
+                <p className={styles.panelHint}>{imageAssets.length} / {maxImageAssets} immagini</p>
+                {imageAssets.length === 0 ? (
+                  <p className={styles.panelHint}>La libreria è vuota. Aggiungi immagini per usarle nella pagina o nel codice importato.</p>
+                ) : (
+                  <ul className={styles.imageAssetList}>
+                    {imageAssets.map((asset) => {
+                      const isAssigned = Object.values(sectionImages).some(
+                        (image) => image?.assetId === asset.id,
+                      );
+                      const sizeInMb = (asset.content.byteLength / (1024 * 1024)).toFixed(1);
+                      return (
+                        <li key={asset.id}>
+                          <Image
+                            src={asset.previewUrl}
+                            alt=""
+                            width={52}
+                            height={52}
+                            unoptimized
+                          />
+                          <div className={styles.imageAssetDetails}>
+                            <strong title={asset.name}>{asset.name}</strong>
+                            <span>{sizeInMb} MB · {asset.mimeType}</span>
+                            <div>
+                              <button
+                                type="button"
+                                disabled={isImportingAssets}
+                                onClick={() => {
+                                  replacingImageIdRef.current = asset.id;
+                                  replaceImageInputRef.current?.click();
+                                }}
+                              >
+                                Sostituisci
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isAssigned || isImportingAssets}
+                                aria-label={`Rimuovi ${asset.name}`}
+                                onClick={() => removeImageAsset(asset.id)}
+                              >
+                                Rimuovi
+                              </button>
+                            </div>
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </section>
+            )}
+
             {activePanel === "structure" && (
               <section aria-labelledby="structure-panel-title">
                 <h3 id="structure-panel-title">Componi la pagina</h3>
@@ -1308,18 +2637,27 @@ export function StudioApp() {
                         <IconButton
                           name="up"
                           label={`Sposta ${sectionDefinitions[sectionId].label} in alto`}
-                          disabled={index === 0}
+                          disabled={
+                            index === 0 ||
+                            isSectionLocked(sectionId) ||
+                            isSectionLocked(sections[index - 1])
+                          }
                           onClick={() => moveSection(index, -1)}
                         />
                         <IconButton
                           name="down"
                           label={`Sposta ${sectionDefinitions[sectionId].label} in basso`}
-                          disabled={index === sections.length - 1}
+                          disabled={
+                            index === sections.length - 1 ||
+                            isSectionLocked(sectionId) ||
+                            isSectionLocked(sections[index + 1])
+                          }
                           onClick={() => moveSection(index, 1)}
                         />
                         <IconButton
                           name="remove"
                           label={`Rimuovi ${sectionDefinitions[sectionId].label}`}
+                          disabled={hasLockedLayerInSection(sectionId)}
                           onClick={() => removeSection(sectionId)}
                         />
                       </div>
@@ -1345,6 +2683,11 @@ export function StudioApp() {
             {activePanel === "appearance" && (
               <section aria-labelledby="appearance-panel-title">
                 <h3 id="appearance-panel-title">Aspetto</h3>
+                {hasLockedSelectedLayers && (
+                  <p className={styles.panelHint} role="status">
+                    Sblocca i livelli selezionati dal pannello Livelli per modificarne contenuti e proprietà.
+                  </p>
+                )}
                 <h4>Palette</h4>
                 <div className={styles.themeOptions}>
                   {themes.map((item) => (
@@ -1384,6 +2727,269 @@ export function StudioApp() {
                     </button>
                   ))}
                 </div>
+                {selectedButtonSectionId && !hasLockedSelectedLayers && (
+                  <section className={styles.linkInspector} aria-label="Collegamento del pulsante selezionato">
+                    <h4>Collegamento del pulsante · {sectionDefinitions[selectedButtonSectionId].label}</h4>
+                    <label className={styles.linkFieldLabel}>
+                      Destinazione
+                      <input
+                        className={styles.linkField}
+                        type="text"
+                        value={linkHrefDraft}
+                        placeholder="https://esempio.it"
+                        autoCapitalize="off"
+                        spellCheck={false}
+                        aria-label="Destinazione del pulsante"
+                        aria-invalid={Boolean(linkValidationError)}
+                        aria-describedby={linkValidationError ? "button-link-error" : undefined}
+                        onChange={(event) => {
+                          const value = event.currentTarget.value;
+                          setLinkDraft({
+                            sectionId: selectedButtonSectionId,
+                            href: value,
+                            openInNewTab: linkOpenInNewTabDraft,
+                          });
+                          setLinkValidationState(
+                            value.trim() && !isSafeLinkHref(value)
+                              ? { sectionId: selectedButtonSectionId, message: invalidLinkMessage }
+                              : null,
+                          );
+                        }}
+                      />
+                    </label>
+                    {linkValidationError && (
+                      <p className={styles.panelHint} id="button-link-error" role="alert">
+                        {linkValidationError}
+                      </p>
+                    )}
+                    <div className={styles.modeButtons} role="group" aria-label="Comportamento del link">
+                      <button
+                        type="button"
+                        aria-pressed={!linkOpenInNewTabDraft}
+                        disabled={!linkHrefDraft.trim() || Boolean(linkValidationError)}
+                        onClick={() => setLinkDraft({
+                          sectionId: selectedButtonSectionId,
+                          href: linkHrefDraft,
+                          openInNewTab: false,
+                        })}
+                      >
+                        Stessa scheda
+                      </button>
+                      <button
+                        type="button"
+                        aria-pressed={linkOpenInNewTabDraft}
+                        disabled={!linkHrefDraft.trim() || Boolean(linkValidationError)}
+                        onClick={() => setLinkDraft({
+                          sectionId: selectedButtonSectionId,
+                          href: linkHrefDraft,
+                          openInNewTab: true,
+                        })}
+                      >
+                        Nuova scheda
+                      </button>
+                    </div>
+                    <div className={styles.linkActions}>
+                      <button
+                        type="button"
+                        disabled={!linkHrefDraft.trim() || Boolean(linkValidationError)}
+                        onClick={applySelectedButtonLink}
+                      >
+                        Applica collegamento
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!selectedButtonLink}
+                        onClick={removeSelectedButtonLink}
+                      >
+                        Rimuovi collegamento
+                      </button>
+                    </div>
+                    <p className={styles.panelHint}>
+                      Sono accettati URL web, email, telefono e destinazioni locali; i link non vengono aperti nell&apos;anteprima.
+                    </p>
+                  </section>
+                )}
+                {selectedSectionIds.length > 0 && (
+                  <>
+                    <h4>Immagini delle sezioni selezionate</h4>
+                    {selectedSectionIds.map((sectionId) => {
+                      const label = sectionDefinitions[sectionId].label;
+                      const sectionImage = sectionImages[sectionId];
+                      return (
+                        <fieldset className={styles.sectionImageEditor} key={sectionId}>
+                          <legend>{label}</legend>
+                          <label>
+                            Testo alternativo
+                            <input
+                              className={styles.panelInput}
+                              type="text"
+                              aria-label={`Testo alternativo · ${label}`}
+                              value={sectionImage?.altText ?? ""}
+                              disabled={!sectionImage}
+                              onChange={(event) => updateSectionImageAlt(sectionId, event.target.value)}
+                            />
+                          </label>
+                          <label>
+                            Immagine
+                            <select
+                              className={styles.panelInput}
+                              aria-label={`Immagine · ${label}`}
+                              value={sectionImage?.assetId ?? ""}
+                              onChange={(event) => updateSectionImage(sectionId, event.target.value)}
+                            >
+                              <option value="">Nessuna immagine</option>
+                              {imageAssets.map((asset) => (
+                                <option key={asset.id} value={asset.id}>{asset.name}</option>
+                              ))}
+                            </select>
+                          </label>
+                          {sectionImage && !sectionImage.altText.trim() && (
+                            <p className={styles.panelHint} role="alert">
+                              Inserisci un testo alternativo prima di salvare o esportare il progetto.
+                            </p>
+                          )}
+                        </fieldset>
+                      );
+                    })}
+                  </>
+                )}
+                {canEditSelectedLayerStyles && (
+                  <>
+                    <h4>Colore del testo nei livelli selezionati</h4>
+                    <div className={`${styles.modeButtons} ${styles.alignmentOptions}`} role="group" aria-label="Colore del testo">
+                      {layerTextColorOptions.map((item) => (
+                        <button
+                          key={item.id ?? "inherit"}
+                          type="button"
+                          aria-pressed={selectedLayerTextColor === (item.id ?? "inherit")}
+                          onClick={() => updateSelectedLayerTextColor(item.id)}
+                        >
+                          {item.label}
+                        </button>
+                      ))}
+                    </div>
+                    {selectedLayerTextColors.size > 1 && (
+                      <p className={styles.panelHint} role="status">
+                        Valori misti per il colore del testo. Scegli un colore per uniformarli.
+                      </p>
+                    )}
+                    <h4>Dimensione del testo nei livelli selezionati</h4>
+                    <div className={`${styles.modeButtons} ${styles.alignmentOptions}`} role="group" aria-label="Dimensione del testo">
+                      {layerTextSizeOptions.map((item) => (
+                        <button
+                          key={item.id ?? "inherit"}
+                          type="button"
+                          aria-pressed={selectedLayerTextSize === (item.id ?? "inherit")}
+                          onClick={() => updateSelectedLayerTextSize(item.id)}
+                        >
+                          {item.label}
+                        </button>
+                      ))}
+                    </div>
+                    {selectedLayerTextSizes.size > 1 && (
+                      <p className={styles.panelHint} role="status">
+                        Valori misti per la dimensione del testo. Scegli una dimensione per uniformarli.
+                      </p>
+                    )}
+                  </>
+                )}
+                {selectedLayersAreSections && (
+                  <>
+                    <h4>Sfondo delle sezioni selezionate</h4>
+                    <div className={`${styles.modeButtons} ${styles.alignmentOptions}`} role="group" aria-label="Sfondo delle sezioni">
+                      {sectionBackgroundOptions.map((item) => (
+                        <button
+                          key={item.id ?? "default"}
+                          type="button"
+                          aria-pressed={selectedSectionBackground === (item.id ?? "default")}
+                          onClick={() => updateSelectedSectionBackground(item.id)}
+                        >
+                          {item.label}
+                        </button>
+                      ))}
+                    </div>
+                    {selectedSectionBackgroundValues.size > 1 && (
+                      <p className={styles.panelHint} role="status">
+                        Sfondi diversi nelle sezioni selezionate. Scegli un valore per uniformarle.
+                      </p>
+                    )}
+                    <h4>
+                      Allineamento delle sezioni selezionate · {devices.find((item) => item.id === device)?.label}
+                    </h4>
+                    <div className={`${styles.modeButtons} ${styles.alignmentOptions}`} role="group" aria-label="Allineamento delle sezioni">
+                      {sectionAlignmentOptions.map((item) => (
+                        <button
+                          key={item.id}
+                          type="button"
+                          aria-pressed={selectedSectionAlignment === item.id}
+                          onClick={() => updateSelectedSectionAlignment(item.id)}
+                        >
+                          {item.label}
+                        </button>
+                      ))}
+                    </div>
+                    {selectedAlignments.size > 1 && (
+                      <p className={styles.panelHint} role="status">
+                        Valori misti nelle sezioni selezionate. Scegli un allineamento per uniformarle.
+                      </p>
+                    )}
+                    {selectedAlignments.size <= 1 && hasInheritedSectionAlignment && (
+                      <p className={styles.panelHint} role="status">
+                        {selectedSectionIds.length === 1
+                          ? "Valore ereditato da un formato più ampio. Modifica per creare un override."
+                          : "Alcune sezioni ereditano l'allineamento. Modifica per creare override specifici."}
+                      </p>
+                    )}
+                    {device !== "desktop" && (
+                      <button
+                        className={styles.inheritStyleButton}
+                        type="button"
+                        disabled={!selectedSectionIds.some((sectionId) => sectionAlignments[sectionId]?.[device])}
+                        onClick={resetSelectedSectionAlignment}
+                      >
+                        Ripristina valore ereditato
+                      </button>
+                    )}
+                    <h4>
+                      Spaziatura interna delle sezioni selezionate · {devices.find((item) => item.id === device)?.label}
+                    </h4>
+                    <div className={`${styles.modeButtons} ${styles.alignmentOptions}`} role="group" aria-label="Spaziatura interna delle sezioni">
+                      {sectionSpacingOptions.map((item) => (
+                        <button
+                          key={item.id}
+                          type="button"
+                          aria-pressed={selectedSectionSpacing === item.id}
+                          onClick={() => updateSelectedSectionSpacing(item.id)}
+                        >
+                          {item.label}
+                        </button>
+                      ))}
+                    </div>
+                    {selectedSpacings.size > 1 && (
+                      <p className={styles.panelHint} role="status">
+                        Valori di spaziatura misti nelle sezioni selezionate. Scegli un valore per uniformarle.
+                      </p>
+                    )}
+                    {selectedSpacings.size <= 1 && hasInheritedSectionSpacing && (
+                      <p className={styles.panelHint} role="status">
+                        {selectedSectionIds.length === 1
+                          ? "Spaziatura ereditata da un formato più ampio. Modifica per creare un override."
+                          : "Alcune sezioni ereditano la spaziatura. Modifica per creare override specifici."}
+                      </p>
+                    )}
+                    {selectedSectionIds.some((sectionId) => sectionSpacings[sectionId]?.[device]) && (
+                      <button
+                        className={styles.inheritStyleButton}
+                        type="button"
+                        onClick={resetSelectedSectionSpacing}
+                      >
+                        {device === "desktop"
+                          ? "Ripristina spaziatura predefinita"
+                          : "Ripristina spaziatura ereditata"}
+                      </button>
+                    )}
+                  </>
+                )}
               </section>
             )}
 
@@ -1486,6 +3092,7 @@ export function StudioApp() {
               <button
                 type="button"
                 role="menuitem"
+                disabled={isSectionLocked(contextMenu.sectionId)}
                 onClick={() => focusSectionText(contextMenu.sectionId!)}
               >
                 Modifica testo
@@ -1493,7 +3100,11 @@ export function StudioApp() {
               <button
                 type="button"
                 role="menuitem"
-                disabled={sections.indexOf(contextMenu.sectionId) === 0}
+                disabled={
+                  sections.indexOf(contextMenu.sectionId) === 0 ||
+                  isSectionLocked(contextMenu.sectionId) ||
+                  isSectionLocked(sections[sections.indexOf(contextMenu.sectionId) - 1])
+                }
                 onClick={() => {
                   moveSection(sections.indexOf(contextMenu.sectionId!), -1);
                   setContextMenu(null);
@@ -1504,7 +3115,11 @@ export function StudioApp() {
               <button
                 type="button"
                 role="menuitem"
-                disabled={sections.indexOf(contextMenu.sectionId) === sections.length - 1}
+                disabled={
+                  sections.indexOf(contextMenu.sectionId) === sections.length - 1 ||
+                  isSectionLocked(contextMenu.sectionId) ||
+                  isSectionLocked(sections[sections.indexOf(contextMenu.sectionId) + 1])
+                }
                 onClick={() => {
                   moveSection(sections.indexOf(contextMenu.sectionId!), 1);
                   setContextMenu(null);
@@ -1515,6 +3130,7 @@ export function StudioApp() {
               <button
                 type="button"
                 role="menuitem"
+                disabled={hasLockedLayerInSection(contextMenu.sectionId)}
                 onClick={() => removeSection(contextMenu.sectionId!)}
               >
                 Rimuovi sezione
