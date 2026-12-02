@@ -6,17 +6,39 @@ flowchart LR
         app[Interfaccia React / Next.js<br/>Tailwind CSS]
         editor[Editor visuale<br/>e modello del progetto]
         importer[Importazione di file locali]
-        preview[Anteprima isolata]
+        assets[Libreria locale<br/>immagini e template]
+        preview[Anteprima isolata<br/>script disattivati]
         generator[Generazione HTML, CSS e JavaScript]
-        download[Download dei file<br/>e dell'archivio ZIP]
+        checks[Controlli pre-export<br/>SEO, accessibilita e risorse]
+        project[Salvataggio e ripresa<br/>progetto .hstudio]
+        download[Download file statici<br/>e ZIP del sito]
+    end
+
+    subgraph desktop[Applicazione desktop Tauri]
+        shell[Shell Tauri v2<br/>WebView locale]
+        desktopApp[Next.js<br/>export statico]
+        dialogs[Dialoghi nativi<br/>apri e salva]
+        localFiles[Filesystem plugin<br/>solo file selezionati]
     end
 
     user --> app
     hosting -->|risorse dell'app| app
     app --> editor
     importer --> editor
+    editor <--> assets
     editor --> preview
     editor --> generator
+    generator --> checks
+    checks -->|avvisi non bloccanti| download
     generator --> download
+    editor --> project
+    assets --> project
+    project -->|apertura locale| editor
     user -->|seleziona i file dal computer| importer
     download -->|salvataggio sul computer| user
+    project -->|salvataggio e riapertura locale| user
+    shell --> desktopApp
+    desktopApp --> editor
+    desktopApp --> dialogs
+    dialogs --> localFiles
+    localFiles --> project
