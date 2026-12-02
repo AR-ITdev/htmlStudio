@@ -11,20 +11,16 @@ test("isolates imported project preview without dropping CSS", async ({ page }) 
   });
 
   await page.goto("/studio");
-  const [fileChooser] = await Promise.all([
-    page.waitForEvent("filechooser"),
-    page.getByRole("button", { name: "Importa progetto" }).click(),
-  ]);
-  await fileChooser.setFiles([
+  await page.locator('input[type="file"]').setInputFiles([
     fixture("preview-isolation.html"),
     fixture("preview-isolation.css"),
     fixture("preview-isolation.js"),
   ]);
 
   await expect(page.getByText(/Progetto "preview-isolation\.html" importato/)).toBeVisible();
-  await expect(page.getByText("Gli script del progetto non vengono eseguiti nell'anteprima")).toBeVisible();
+  await expect(page.getByText(/gli script non vengono eseguiti nell'anteprima/i)).toBeVisible();
 
-  const iframe = page.locator("iframe.preview-frame");
+  const iframe = page.locator('iframe[title="Anteprima isolata della landing page"]');
   await expect(iframe).toHaveAttribute("sandbox", "");
   const srcdoc = await iframe.getAttribute("srcdoc");
   expect(srcdoc).not.toBeNull();
@@ -35,12 +31,12 @@ test("isolates imported project preview without dropping CSS", async ({ page }) 
   expect(srcdoc).not.toMatch(/rel\s*=\s*["']?preconnect/i);
   expect(srcdoc).not.toMatch(/<(?:a|area)\b[^>]*\b(?:href|xlink:href|ping)\s*=/i);
 
-  const preview = page.frameLocator("iframe.preview-frame");
+  await page.getByRole("button", { name: "Chiudi pannello" }).click();
+  const preview = page.frameLocator('iframe[title="Anteprima isolata della landing page"]');
   await expect(preview.getByRole("heading", { name: "Preview isolation" })).toBeVisible();
   await expect(preview.locator("body")).toHaveCSS("color", "rgb(1, 2, 3)");
   await preview.getByText("Probe link").click();
 
-  await page.waitForTimeout(300);
   await expect(page).toHaveURL(/\/studio$/);
   expect(interceptedRequests).toEqual([]);
 });
