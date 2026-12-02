@@ -15,6 +15,7 @@ import {
   type DragEvent,
   type CSSProperties,
   type FocusEvent,
+  type FormEvent,
   type KeyboardEvent,
   type MouseEvent,
 } from "react";
@@ -72,7 +73,17 @@ import {
   replaceImageAssetReferences,
   type ProjectExportFile,
 } from "@/lib/project-files";
-import { createHstudioArchive, readHstudioProject } from "@/lib/hstudio-project";
+import {
+  createHstudioArchive,
+  readHstudioProject,
+  readHstudioProjectBytes,
+} from "@/lib/hstudio-project";
+import {
+  isDesktopApp,
+  openDesktopHstudioFile,
+  saveDesktopFile,
+  type DesktopHstudioFile,
+} from "@/lib/desktop-files";
 import { isSafeLinkHref } from "@/lib/safe-link";
 import {
   getCodeByteSize,
@@ -542,6 +553,7 @@ function InlineText({
   locked = false,
   link,
   onSelect,
+  onDraftChange,
   onCommit,
 }: {
   value: string;
@@ -555,6 +567,7 @@ function InlineText({
   locked?: boolean;
   link?: { href: string; openInNewTab: boolean };
   onSelect?: () => void;
+  onDraftChange: (hasDraftChanges: boolean) => void;
   onCommit: (value: string) => void;
 }) {
   function selectPlaceholder(element: HTMLElement) {
@@ -575,10 +588,21 @@ function InlineText({
     selectPlaceholder(element);
   }
 
+  function getEditedValue(element: HTMLElement) {
+    const text = element.innerText.replace(/\r\n/g, "\n").trimEnd();
+    return text === placeholder ? "" : text;
+  }
+
   function commit(event: FocusEvent<HTMLElement>) {
     if (locked) return;
-    const text = event.currentTarget.innerText.replace(/\r\n/g, "\n").trimEnd();
-    onCommit(text === placeholder ? "" : text);
+    const nextValue = getEditedValue(event.currentTarget);
+    onDraftChange(false);
+    if (nextValue === value) return;
+    onCommit(nextValue);
+  }
+
+  function trackDraft(event: FormEvent<HTMLElement>) {
+    onDraftChange(getEditedValue(event.currentTarget) !== value);
   }
 
   function handleKeyDown(event: KeyboardEvent<HTMLElement>) {
@@ -628,6 +652,7 @@ function InlineText({
       }
     },
     onMouseDown: handleMouseDown,
+    onInput: trackDraft,
     onClick: (event: MouseEvent<HTMLElement>) => {
       if (link) event.preventDefault();
       if (!locked) {
@@ -719,6 +744,9 @@ export function StudioApp() {
   const [codeDirty, setCodeDirty] = useState(false);
   const [pendingCodeExit, setPendingCodeExit] = useState(false);
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
+  const [hasPendingInlineChanges, setHasPendingInlineChanges] = useState(false);
+  const hasUnsavedChangesRef = useRef(false);
+  const hasPendingInlineChangesRef = useRef(false);
   const [importWarnings, setImportWarnings] = useState<string[]>([]);
   const [importError, setImportError] = useState("");
   const [fileMessage, setFileMessage] = useState("");
@@ -896,10 +924,27 @@ export function StudioApp() {
     );
 
   const markUnsaved = useCallback(() => {
+    hasUnsavedChangesRef.current = true;
     setHasUnsavedChanges(true);
     setFileMessage("");
     setImportError("");
   }, []);
+
+  const markInlineDraft = useCallback((hasDraftChanges: boolean) => {
+    hasPendingInlineChangesRef.current = hasDraftChanges;
+    setHasPendingInlineChanges(hasDraftChanges);
+  }, []);
+
+  const markSaved = useCallback(() => {
+    hasUnsavedChangesRef.current = false;
+    hasPendingInlineChangesRef.current = false;
+    setHasUnsavedChanges(false);
+    setHasPendingInlineChanges(false);
+  }, []);
+
+  function hasUnsavedWork() {
+    return hasUnsavedChangesRef.current || hasPendingInlineChangesRef.current;
+  }
 
   const handleHistoryShortcut = useCallback((event: globalThis.KeyboardEvent) => {
     if (codeMode || event.defaultPrevented || !event.ctrlKey && !event.metaKey || event.altKey) return;
@@ -945,16 +990,15 @@ export function StudioApp() {
   }, [contextMenu]);
 
   useEffect(() => {
-    if (!hasUnsavedChanges) return;
-
     const warnBeforeLeaving = (event: BeforeUnloadEvent) => {
+      if (!hasUnsavedChangesRef.current && !hasPendingInlineChangesRef.current) return;
       event.preventDefault();
       event.returnValue = "";
     };
 
     window.addEventListener("beforeunload", warnBeforeLeaving);
     return () => window.removeEventListener("beforeunload", warnBeforeLeaving);
-  }, [hasUnsavedChanges]);
+  }, []);
 
   useEffect(() => {
     imageAssetsRef.current = imageAssets;
@@ -1506,7 +1550,7 @@ export function StudioApp() {
   async function importFiles(files: File[]) {
     if (!files.length) return;
     if (
-      hasUnsavedChanges &&
+      hasUnsavedWork() &&
       !window.confirm("Importare un nuovo progetto sostituirà le modifiche non salvate. Vuoi continuare?")
     ) {
       return;
@@ -1530,7 +1574,7 @@ export function StudioApp() {
       setImportWarnings(imported.warnings);
       setAssetMessage("");
       setAssetError("");
-      setHasUnsavedChanges(true);
+      markUnsaved();
       setFileMessage(
         `Progetto "${imported.code.htmlName}" importato. Puoi modificarlo in modalità codice ed esportarlo.`,
       );
@@ -1708,9 +1752,9 @@ export function StudioApp() {
     void importFiles(files);
   }
 
-  async function openHstudioProject(file: File) {
+  async function openHstudioProject(file: File | DesktopHstudioFile) {
     if (
-      hasUnsavedChanges &&
+      hasUnsavedWork() &&
       !window.confirm("Aprire un altro progetto sostituirà le modifiche non salvate. Vuoi continuare?")
     ) {
       return;
@@ -1721,7 +1765,9 @@ export function StudioApp() {
     setImportWarnings([]);
     setFileMessage("");
     try {
-      const project = await readHstudioProject(file);
+      const project = file instanceof File
+        ? await readHstudioProject(file)
+        : readHstudioProjectBytes(file.name, file.bytes);
       const previews = createImagePreviews(project.images);
       dispatchVisualHistory({ type: "load", state: project.visual });
       updateImageAssets(previews);
@@ -1732,7 +1778,7 @@ export function StudioApp() {
       setActivePanel(project.mode === "code" ? "code" : null);
       setSelectedLayerIds(["page"]);
       setLayerMessage("");
-      setHasUnsavedChanges(false);
+      markSaved();
       setAssetError("");
       setAssetMessage(`${project.images.length} ${project.images.length === 1 ? "immagine caricata" : "immagini caricate"} nella libreria.`);
       setFileMessage(`Progetto "${file.name}" aperto.`);
@@ -1748,6 +1794,22 @@ export function StudioApp() {
     const file = input.files?.[0];
     input.value = "";
     if (file) void openHstudioProject(file);
+  }
+
+  async function chooseHstudioProject() {
+    if (!isDesktopApp()) {
+      hstudioInputRef.current?.click();
+      return;
+    }
+
+    setImportError("");
+    setFileMessage("");
+    try {
+      const file = await openDesktopHstudioFile();
+      if (file) await openHstudioProject(file);
+    } catch (error) {
+      setImportError(error instanceof Error ? error.message : "Apertura del progetto non riuscita.");
+    }
   }
 
   function assertSectionImageAltText() {
@@ -1783,9 +1845,20 @@ export function StudioApp() {
     void importFiles(files);
   }
 
-  function downloadProjectFile(file: ProjectExportFile) {
+  async function downloadProjectFile(file: ProjectExportFile) {
     try {
+      setFileMessage("");
+      setImportError("");
       assertSectionImageAltText();
+      const content = typeof file.content === "string"
+        ? new TextEncoder().encode(file.content)
+        : file.content;
+      const saved = await saveDesktopFile(file.name, content);
+      if (saved !== null) {
+        if (saved !== false) setFileMessage(`Salvato ${saved} sul tuo computer.`);
+        return;
+      }
+
       const blob = new Blob([
         typeof file.content === "string" ? file.content : toArrayBuffer(file.content),
       ], { type: file.mimeType });
@@ -1813,6 +1886,12 @@ export function StudioApp() {
       const archive = await createProjectZip(exportFiles);
       const htmlName = exportFiles[0]?.name ?? "index.html";
       const archiveName = `${htmlName.replace(/\.html?$/i, "") || "landing-page"}.zip`;
+      const saved = await saveDesktopFile(archiveName, archive);
+      if (saved !== null) {
+        if (saved !== false) setFileMessage(`Sito statico ${saved} salvato sul tuo computer.`);
+        return;
+      }
+
       const blob = new Blob([new Uint8Array(archive)], { type: "application/zip" });
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
@@ -1849,18 +1928,23 @@ export function StudioApp() {
         })),
       });
       const archiveName = getHstudioFileName(code.htmlName);
-      const blob = new Blob([new Uint8Array(archive)], { type: "application/zip" });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = archiveName;
-      document.body.append(link);
-      link.click();
-      link.remove();
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-      setHasUnsavedChanges(false);
+      const saved = await saveDesktopFile(archiveName, archive);
+      if (saved === false) return;
+      const savedName = saved ?? archiveName;
+      if (saved === null) {
+        const blob = new Blob([new Uint8Array(archive)], { type: "application/zip" });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = archiveName;
+        document.body.append(link);
+        link.click();
+        link.remove();
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }
+      markSaved();
       setCodeDirty(false);
-      setFileMessage(`Progetto modificabile ${archiveName} salvato sul tuo computer.`);
+      setFileMessage(`Progetto modificabile ${savedName} salvato sul tuo computer.`);
     } catch (error) {
       setImportError(error instanceof Error ? error.message : "Salvataggio del progetto non riuscito.");
     } finally {
@@ -1949,6 +2033,7 @@ export function StudioApp() {
               selected={selectedLayerIds.includes("element:brand")}
               locked={effectiveLockedLayerIds.has("element:brand")}
               onSelect={() => selectLayerId("element:brand")}
+              onDraftChange={markInlineDraft}
               onCommit={updateBrand}
             />
           )}
@@ -2007,6 +2092,7 @@ export function StudioApp() {
                         selected={selectedLayerIds.includes(`element:${sectionId}:title`)}
                         locked={effectiveLockedLayerIds.has(`element:${sectionId}:title`)}
                         onSelect={() => selectLayerId(`element:${sectionId}:title`)}
+                        onDraftChange={markInlineDraft}
                         onCommit={(value) => updateSectionContent(sectionId, "title", value)}
                       />
                     </h2>
@@ -2028,6 +2114,7 @@ export function StudioApp() {
                         selected={selectedLayerIds.includes(`element:${sectionId}:body`)}
                         locked={effectiveLockedLayerIds.has(`element:${sectionId}:body`)}
                         onSelect={() => selectLayerId(`element:${sectionId}:body`)}
+                        onDraftChange={markInlineDraft}
                         onCommit={(value) => updateSectionContent(sectionId, "body", value)}
                       />
                     </p>
@@ -2048,6 +2135,7 @@ export function StudioApp() {
                       locked={effectiveLockedLayerIds.has(`element:${sectionId}:button`)}
                       link={sectionButtonLinks[sectionId]}
                       onSelect={() => selectLayerId(`element:${sectionId}:button`)}
+                      onDraftChange={markInlineDraft}
                       onCommit={(value) => updateSectionContent(sectionId, "button", value)}
                     />
                   );
@@ -2130,6 +2218,7 @@ export function StudioApp() {
               layerId="element:brand"
               selected={selectedLayerIds.includes("element:brand")}
               onSelect={() => selectLayerId("element:brand")}
+              onDraftChange={markInlineDraft}
               onCommit={updateBrand}
             />
           )}
@@ -2152,7 +2241,7 @@ export function StudioApp() {
           className={styles.brand}
           href="/"
           onClick={(event) => {
-            if (hasUnsavedChanges && !window.confirm("Le modifiche restano solo in questa scheda. Vuoi uscire senza salvarle?")) {
+            if (hasUnsavedWork() && !window.confirm("Le modifiche restano solo in questa scheda. Vuoi uscire senza salvarle?")) {
               event.preventDefault();
             }
           }}
@@ -2215,7 +2304,7 @@ export function StudioApp() {
         </div>
         <span className={styles.saveStatus} role="status" aria-live="polite">
           <i aria-hidden="true" />
-          {hasUnsavedChanges ? "Modifiche non salvate" : "Solo in questa scheda"}
+          {hasUnsavedChanges || hasPendingInlineChanges ? "Modifiche non salvate" : "Solo in questa scheda"}
         </span>
       </header>
 
@@ -2903,7 +2992,7 @@ export function StudioApp() {
             {activePanel === "export" && (
               <section aria-labelledby="export-panel-title">
                 <h3 id="export-panel-title">Salva ed esporta</h3>
-                <p className={styles.panelHint}>Il progetto modificabile .hstudio e il sito statico ZIP sono file distinti, preparati nel browser.</p>
+                <p className={styles.panelHint}>Il progetto modificabile .hstudio e il sito statico ZIP sono file distinti, salvati sul dispositivo.</p>
                 <button
                   className={styles.zipButton}
                   type="button"
@@ -2916,7 +3005,7 @@ export function StudioApp() {
                   className={styles.returnVisualButton}
                   type="button"
                   disabled={isImporting}
-                  onClick={() => hstudioInputRef.current?.click()}
+                  onClick={() => void chooseHstudioProject()}
                 >
                   {isImporting ? "Apro il progetto…" : "Apri progetto .hstudio"}
                 </button>

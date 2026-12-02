@@ -642,13 +642,17 @@ export async function createHstudioArchive(project: HstudioProject) {
   return archive;
 }
 
-export async function readHstudioProject(file: File): Promise<HstudioProject> {
-  if (!file.name.toLocaleLowerCase("en").endsWith(".hstudio")) {
+function assertHstudioFile(name: string, size: number) {
+  if (!name.toLocaleLowerCase("en").endsWith(".hstudio")) {
     throw new Error("Seleziona un file progetto con estensione .hstudio.");
   }
-  if (file.size > maxProjectArchiveBytes) {
+  if (size > maxProjectArchiveBytes) {
     throw new Error("Il file .hstudio supera il limite di 100 MB compressi.");
   }
+}
+
+export async function readHstudioProject(file: File): Promise<HstudioProject> {
+  assertHstudioFile(file.name, file.size);
 
   let bytes: Uint8Array;
   try {
@@ -656,6 +660,12 @@ export async function readHstudioProject(file: File): Promise<HstudioProject> {
   } catch (error) {
     throw new Error(`Non è stato possibile leggere "${file.name}".`, { cause: error });
   }
+
+  return readHstudioProjectBytes(file.name, bytes);
+}
+
+export function readHstudioProjectBytes(name: string, bytes: Uint8Array): HstudioProject {
+  assertHstudioFile(name, bytes.byteLength);
 
   const seenPaths = new Set<string>();
   let totalBytes = 0;
