@@ -10,7 +10,7 @@ Le integrazioni proposte per il secondo passo, i criteri di verifica e le decisi
 
 - Il progetto dell'editor si salva e si riapre esplicitamente come `.hstudio`: un archivio ZIP con manifest JSON e risorse, distinto dallo ZIP statico del sito.
 - Immagini supportate: PNG, JPEG, WebP e GIF; SVG solo dopo sanitizzazione.
-- Limiti: 20 MB per risorsa e 100 MB per progetto. Il criterio compresso/decompresso è da definire nella fase del formato.
+- Limiti `.hstudio`: 20 MiB per file compresso e estratto, 100 MiB per archivio e totale estratto, 1 MiB per manifest e 10.000 voci per archivio.
 - Nessun autosalvataggio nel browser, cloud o backend; i file restano locali.
 - L'anteprima non carica risorse esterne e continua a trattare i file importati come non attendibili.
 
@@ -32,7 +32,7 @@ Tracciare fino a 50 modifiche a contenuti, attività, sezioni, palette e spaziat
 
 Issue [#10 — Formato `.hstudio`](https://github.com/AR-ITdev/htmlStudio/issues/10).
 
-Definire manifest versionato, regole di compatibilità e validazione del pacchetto. Il salvataggio e l'apertura sono operazioni esplicite; l'importazione di un progetto non deve sostituire lo stato corrente in caso di errore.
+Implementata la versione 1: manifest versionato, salvataggio e apertura espliciti, validazione di percorsi e contenuti, limiti compressi/decompressi e rifiuto degli archivi non validi senza sostituire il progetto corrente. Specifica e verifiche sono in `.specs/specs/editor-project-format.md`.
 
 ### 3. Livelli responsive e modifica singola e bulk
 
@@ -84,8 +84,6 @@ Le issue #11 e #13 possono essere rivalutate come lavoro parallelo dopo #10 e #1
 
 ## Decisioni tecniche da chiudere
 
-- Struttura e versionamento del manifest `.hstudio`, gestione delle versioni future e dei file corrotti.
-- Applicazione dei limiti ai byte compressi, ai dati estratti o a entrambi.
 - Politica e test di sanitizzazione SVG, inclusi script, handler e riferimenti esterni.
 - Modello degli elementi e regole responsive; proprietà ammesse nel bulk e rappresentazione dei valori misti.
 - Regole di ereditarietà tra breakpoint, valori modificabili per dispositivo e verifica delle larghezze intermedie.
@@ -94,4 +92,4 @@ Le issue #11 e #13 possono essere rivalutate come lavoro parallelo dopo #10 e #1
 
 ## Stato
 
-Roadmap approvata dall'utente il 2026-12-01; fase #9 implementata nel PR #15; fase #16 aggiunta per livelli responsive e modifica singola/bulk.
+Roadmap approvata dall'utente il 2026-12-01; #9 implementata nel PR #15; #10 implementata nella versione 1; fase #16 aggiunta per livelli responsive e modifica singola/bulk.

@@ -103,7 +103,7 @@ Le seguenti funzioni sono approvate per fasi successive e non fanno ancora parte
 - sezioni e template riutilizzabili;
 - verifiche SEO e accessibilità non bloccanti prima dell'esportazione.
 
-Il pacchetto `.hstudio` sarà un archivio ZIP locale con manifest JSON e risorse, distinto dallo ZIP statico del sito. Sono approvati PNG, JPEG, WebP e GIF; SVG sarà accettato solo dopo sanitizzazione. I limiti sono 20 MB per risorsa e 100 MB per progetto. Non sono introdotti autosalvataggio nel browser, cloud o backend.
+Il pacchetto `.hstudio` è un archivio ZIP locale con manifest JSON e risorse, distinto dallo ZIP statico del sito. Sono approvati PNG, JPEG, WebP e GIF; SVG sarà accettato solo dopo sanitizzazione. I limiti sono 20 MiB per file sia compresso sia estratto, 100 MiB per archivio e totale estratto, 1 MiB per manifest e 10.000 voci per archivio. Non sono introdotti autosalvataggio nel browser, cloud o backend. Struttura e validazione del manifest sono descritte nella specifica [editor-project-format.md](editor-project-format.md).
 
 Fino al completamento delle relative issue, i limiti e i criteri di accettazione descritti sopra restano quelli della versione corrente. La roadmap è in [feature-editor-enhancements-roadmap.md](../plans/feature-editor-enhancements-roadmap.md); la decisione sul formato è registrata in [ADR-002](../../ADR.md#adr-002--file-progetto-locale-hstudio).
 

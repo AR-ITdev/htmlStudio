@@ -10,6 +10,7 @@ export const activities = [
 
 export type ActivityId = (typeof activities)[number]["id"];
 export type ContentKey = "title" | "body" | "button";
+export type StartMode = "suggested" | "blank";
 
 export const sectionDefinitions = {
   hero: {
@@ -59,6 +60,15 @@ export type ProjectContent = {
 export type Theme = "navy" | "olive" | "plum";
 export type Layout = "spacious" | "compact";
 export type Device = "desktop" | "tablet" | "phone";
+export type VisualEditorState = {
+  activity: ActivityId | "";
+  startMode: StartMode;
+  sections: SectionId[];
+  content: ProjectContent;
+  theme: Theme;
+  layout: Layout;
+};
+export type EditorMode = "visual" | "code";
 export type ProjectAsset = { name: string; content: string };
 export type EditableCode = {
   html: string;

@@ -1,5 +1,7 @@
 import { expect, test } from "@playwright/test";
+import { randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
+import { zipSync } from "fflate";
 
 test("commits inline text edits to the project source", async ({ page }) => {
   await page.goto("/studio");
@@ -162,6 +164,133 @@ test("downloads the generated project source", async ({ page }) => {
   expect(download.suggestedFilename()).toBe("index.html");
 });
 
+test("saves and restores the editable project separately from the static ZIP", async ({ page }) => {
+  await page.goto("/studio");
+
+  const title = page.getByRole("textbox", { name: "Titolo · Apertura · titolo e pulsante" });
+  await title.click();
+  await page.keyboard.insertText("Titolo salvato nel progetto");
+  await page.getByRole("button", { name: "Aspetto", exact: true }).click();
+  await page.getByRole("button", { name: "Seleziona palette oliva" }).click();
+  await page.getByRole("button", { name: "Esporta progetto" }).click();
+
+  const siteZipPromise = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Scarica sito statico ZIP" }).click();
+  expect((await siteZipPromise).suggestedFilename()).toBe("index.zip");
+  await expect(page.getByText("Modifiche non salvate")).toBeVisible();
+
+  const projectPromise = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Salva progetto modificabile (.hstudio)" }).click();
+  const project = await projectPromise;
+  expect(project.suggestedFilename()).toBe("index.hstudio");
+  const projectPath = await project.path();
+  if (!projectPath) throw new Error("Il file progetto scaricato non è disponibile per il test.");
+
+  await page.getByLabel("Seleziona un progetto .hstudio").setInputFiles({
+    name: project.suggestedFilename(),
+    mimeType: "application/zip",
+    buffer: await readFile(projectPath),
+  });
+  await expect(page.getByRole("status").filter({ hasText: 'Progetto "index.hstudio" aperto.' })).toBeVisible();
+  await expect(page.getByText("Solo in questa scheda")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Apri modalità codice" })).toHaveAttribute("aria-pressed", "false");
+
+  await title.click();
+  await expect(title).toHaveText("Titolo salvato nel progetto");
+  await page.getByRole("button", { name: "Aspetto", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Seleziona palette oliva" })).toHaveAttribute("aria-pressed", "true");
+});
+
+test("saves and restores imported code and its local files in .hstudio", async ({ page }) => {
+  await page.goto("/studio");
+  await page.getByRole("button", { name: "Importa progetto" }).click();
+  await page.getByLabel("Seleziona file HTML, CSS e JavaScript del progetto").setInputFiles([
+    {
+      name: "index.html",
+      mimeType: "text/html",
+      buffer: Buffer.from('<!doctype html><html><head><link rel="stylesheet" href="styles.css"></head><body><h1>Pagina importata</h1><script src="script.js"></script></body></html>'),
+    },
+    { name: "styles.css", mimeType: "text/css", buffer: Buffer.from("body { color: navy; }") },
+    { name: "script.js", mimeType: "text/javascript", buffer: Buffer.from("window.projectLoaded = true;") },
+  ]);
+  await expect(page.getByRole("heading", { name: "Modifica sorgente" })).toBeVisible();
+  await page.getByLabel("CSS · styles.css").fill("body { color: olive; }");
+  await page.getByLabel("JavaScript · script.js").fill("window.projectLoaded = false;");
+  await page.getByRole("button", { name: "Esporta progetto" }).click();
+
+  const projectPromise = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Salva progetto modificabile (.hstudio)" }).click();
+  const project = await projectPromise;
+  const projectPath = await project.path();
+  if (!projectPath) throw new Error("Il file progetto scaricato non è disponibile per il test.");
+  await page.getByLabel("Seleziona un progetto .hstudio").setInputFiles({
+    name: project.suggestedFilename(),
+    mimeType: "application/zip",
+    buffer: await readFile(projectPath),
+  });
+
+  await expect(page.getByLabel("HTML · index.html")).toHaveValue(/Pagina importata/);
+  await expect(page.getByLabel("CSS · styles.css")).toHaveValue("body { color: olive; }");
+  await expect(page.getByLabel("JavaScript · script.js")).toHaveValue("window.projectLoaded = false;");
+});
+
+test("rejects a corrupt .hstudio file without replacing unsaved work", async ({ page }) => {
+  await page.goto("/studio");
+
+  const title = page.getByRole("textbox", { name: "Titolo · Apertura · titolo e pulsante" });
+  await title.click();
+  await page.keyboard.insertText("Modifica da preservare");
+  await page.getByRole("button", { name: "Esporta progetto" }).click();
+
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.getByLabel("Seleziona un progetto .hstudio").setInputFiles({
+    name: "corrotto.hstudio",
+    mimeType: "application/zip",
+    buffer: Buffer.from("not a ZIP archive"),
+  });
+
+  await expect(page.getByText("L'archivio .hstudio è danneggiato o non valido.", { exact: true })).toBeVisible();
+  await expect(title).toHaveText("Modifica da preservare");
+  await expect(page.getByText("Modifiche non salvate")).toBeVisible();
+});
+
+test("rejects a .hstudio entry exceeding the compressed per-file limit", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== "chrome", "La fixture compressa da 20 MiB viene eseguita solo in Chrome.");
+  await page.goto("/studio");
+
+  const archive = zipSync({
+    "manifest.json": new TextEncoder().encode("{}"),
+    "files/data.bin": randomBytes(20 * 1024 * 1024),
+  });
+  await page.getByLabel("Seleziona un progetto .hstudio").setInputFiles({
+    name: "file-compresso.hstudio",
+    mimeType: "application/zip",
+    buffer: Buffer.from(archive),
+  });
+
+  await expect(page.getByText('Il file "files/data.bin" supera il limite di 20 MB compressi.', { exact: true })).toBeVisible();
+});
+
+test("rejects a .hstudio archive with more than 10,000 entries", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== "chrome", "La fixture con 10.001 voci viene eseguita solo in Chrome.");
+  await page.goto("/studio");
+
+  const files: Record<string, Uint8Array> = {
+    "manifest.json": new TextEncoder().encode("{}"),
+  };
+  for (let index = 0; index < 10_000; index += 1) {
+    files[`files/data/${index}.txt`] = new Uint8Array();
+  }
+  const archive = zipSync(files, { level: 0 });
+  await page.getByLabel("Seleziona un progetto .hstudio").setInputFiles({
+    name: "troppe-voci.hstudio",
+    mimeType: "application/zip",
+    buffer: Buffer.from(archive),
+  });
+
+  await expect(page.getByText("L'archivio contiene troppi file.", { exact: true })).toBeVisible();
+});
+
 test("warns about unfinished content and exports a mobile-ready document", async ({ page, context }) => {
   await page.goto("/studio");
   await page.getByRole("button", { name: "Esporta progetto" }).click();
@@ -195,7 +324,7 @@ test("warns about unfinished content and exports a mobile-ready document", async
 test("updates export warnings when content is completed or the page is empty", async ({ page }) => {
   await page.goto("/studio");
   await page.getByRole("button", { name: "Esporta progetto" }).click();
-  await expect(page.getByRole("heading", { name: "File del progetto" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Salva ed esporta" })).toBeVisible();
   await page.getByRole("button", { name: "Chiudi pannello" }).click();
   const fields = page.locator('[contenteditable="true"]');
   for (let index = 0; index < await fields.count(); index += 1) {
@@ -213,7 +342,7 @@ test("updates export warnings when content is completed or the page is empty", a
 
 test("does not add a viewport to an imported HTML document", async ({ page }) => {
   await page.goto("/studio");
-  await page.locator('input[type="file"]').setInputFiles({
+  await page.getByLabel("Seleziona file HTML, CSS e JavaScript del progetto").setInputFiles({
     name: "imported.html",
     mimeType: "text/html",
     buffer: Buffer.from("<!doctype html><html><head><title>Import</title></head><body>Import</body></html>"),
