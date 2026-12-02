@@ -98,6 +98,7 @@ Le funzioni seguenti sono approvate e tracciate nella roadmap:
 - livelli responsive con modifica singola e multi-selezione; le modifiche bulk riguardano solo proprietà visuali condivisibili e non sostituiscono i contenuti unici (implementati in #16);
 - fedeltà completa tra anteprima ed export mediante regole di rendering condivise e verifica a larghezze differenti;
 - controlli contestuali per link, sfondi e spaziatura (implementati in #11); i controlli immagini si integrano con la libreria #12;
+- fedeltà completa tra anteprima ed export mediante regole di rendering condivise e verifica a larghezze differenti;
 - salvataggio e apertura espliciti del progetto editor in formato `.hstudio`;
 - libreria di immagini e risorse locali (implementata in #12);
 - sezioni e template riutilizzabili (implementati in #13; i template personali sono salvati nel progetto `.hstudio`);
@@ -110,6 +111,8 @@ Il manifest `.hstudio` v11 conserva template personali per pagina intera o grupp
 Il manifest v11 conserva la descrizione SEO; i progetti v1–v10 vengono migrati con descrizione vuota. La verifica pre-export analizza nel browser titolo, descrizione, gerarchia dei titoli, nomi accessibili, testi alternativi, contrasto WCAG 2.2 AA e risorse mancanti. Gli esiti sono navigabili, non bloccano né l'export statico né il salvataggio `.hstudio` e non inviano il progetto a servizi esterni.
 
 Limiti e criteri di accettazione descritti sopra definiscono il perimetro corrente. La roadmap è in [feature-editor-enhancements-roadmap.md](../plans/feature-editor-enhancements-roadmap.md); la decisione sul formato è registrata in [ADR-002](../../ADR.md#adr-002--file-progetto-locale-hstudio).
+
+Le proposte aggiuntive per un secondo passo e le relative verifiche, ancora da confermare, sono documentate in [editor-second-step.md](./editor-second-step.md).
 
 ## Cronologia visuale
 

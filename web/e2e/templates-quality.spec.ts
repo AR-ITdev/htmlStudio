@@ -52,7 +52,7 @@ test("saves and restores custom section templates in the editable project", asyn
   await layers.getByRole("button", { name: "Servizi o prodotti", exact: true })
     .click({ modifiers: ["ControlOrMeta"] });
 
-  await page.getByRole("button", { name: "Struttura" }).click();
+  await page.getByRole("button", { name: "Struttura", exact: true }).click();
   await page.getByLabel("Nome del template personale").fill("Sezioni utili");
   await page.getByRole("button", { name: "Salva sezioni selezionate (2)" }).click();
   await expect(page.getByText('Template "Sezioni utili" salvato nel progetto corrente.')).toBeVisible();
@@ -71,7 +71,7 @@ test("saves and restores custom section templates in the editable project", asyn
   });
   await expect(page.getByRole("status").filter({ hasText: 'Progetto "index.hstudio" aperto.' }))
     .toBeVisible();
-  await page.getByRole("button", { name: "Struttura" }).click();
+  await page.getByRole("button", { name: "Struttura", exact: true }).click();
   await expect(page.getByText("Template personali (1/50)")).toBeVisible();
   await page.locator("article").filter({ hasText: "Sezioni utili" })
     .getByRole("button", { name: "Aggiungi alla pagina" }).click();
