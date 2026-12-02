@@ -39,7 +39,7 @@ Applicazione desktop locale coerente con i flussi e i formati del prodotto web, 
 
 ## Status
 
-[~] Implementata e verificata localmente su Windows; CI Linux/macOS ancora da eseguire.
+[x] Implementata e verificata localmente su Windows; CI multipiattaforma completata con build e upload artifact MSI/NSIS, DEB/AppImage e DMG.
 
 ## Riferimenti
 
