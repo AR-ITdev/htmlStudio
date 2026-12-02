@@ -13,6 +13,50 @@ test("commits inline text edits to the project source", async ({ page }) => {
   await expect(page.getByLabel("HTML · index.html")).toHaveValue(/Titolo aggiornato inline/);
 });
 
+test("guides users through the no-code editing path", async ({ page }) => {
+  await page.goto("/studio");
+
+  const guide = page.getByRole("navigation", { name: "Passaggi del percorso consigliato" });
+  await expect(guide).toBeVisible();
+  await guide.getByRole("button", { name: "1. Scegli attività" }).click();
+  await expect(page.getByRole("complementary", { name: "Attività" })).toBeVisible();
+
+  await guide.getByRole("button", { name: "2. Imposta la struttura" }).click();
+  await expect(page.getByRole("complementary", { name: "Struttura" })).toBeVisible();
+
+  await guide.getByRole("button", { name: "3. Modifica i contenuti" }).click();
+  await expect(page.locator('main[aria-label="Workspace visuale"] [role="textbox"]').first()).toBeFocused();
+
+  await guide.getByRole("button", { name: "4. Personalizza l'aspetto" }).click();
+  await expect(page.getByRole("complementary", { name: "Aspetto" })).toBeVisible();
+
+  await guide.getByRole("button", { name: "5. Verifica l'anteprima" }).click();
+  await expect(page.getByRole("button", { name: "Anteprima telefono" })).toHaveAttribute("aria-pressed", "true");
+
+  await guide.getByRole("button", { name: "6. Salva o esporta" }).click();
+  await expect(page.getByRole("complementary", { name: "Esporta progetto" })).toBeVisible();
+});
+
+test("keeps the no-code path usable at narrow viewport widths", async ({ page }) => {
+  await page.goto("/studio");
+  const guide = page.locator('[aria-labelledby="guided-path-title"]');
+
+  for (const [width, expectedColumns] of [[320, 2], [390, 2], [768, 3], [1024, 6]] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    const layout = await guide.evaluate((element) => {
+      const steps = element.querySelector("ol");
+      if (!steps) throw new Error("I passaggi della guida non sono presenti.");
+      return {
+        hasHorizontalOverflow: element.scrollWidth > element.clientWidth,
+        columns: getComputedStyle(steps).gridTemplateColumns.split(" ").length,
+      };
+    });
+
+    expect(layout.hasHorizontalOverflow).toBe(false);
+    expect(layout.columns).toBe(expectedColumns);
+  }
+});
+
 test("undoes and redoes inline edits with toolbar buttons and keyboard shortcuts", async ({ page }) => {
   await page.goto("/studio");
 
@@ -20,7 +64,7 @@ test("undoes and redoes inline edits with toolbar buttons and keyboard shortcuts
   const originalTitle = await title.textContent();
   await title.click();
   await page.keyboard.insertText("Titolo con cronologia");
-  await page.getByRole("button", { name: "Struttura" }).click();
+  await page.getByRole("button", { name: "Struttura", exact: true }).click();
   await expect(title).toHaveText("Titolo con cronologia");
 
   await page.getByRole("button", { name: "Annulla" }).click();
@@ -36,7 +80,7 @@ test("undoes and redoes inline edits with toolbar buttons and keyboard shortcuts
 
 test("undoes and redoes structural changes", async ({ page }) => {
   await page.goto("/studio");
-  await page.getByRole("button", { name: "Struttura" }).click();
+  await page.getByRole("button", { name: "Struttura", exact: true }).click();
   await page.getByRole("button", { name: "Pagina vuota" }).click();
   await expect(page.locator("[data-section-id]")).toHaveCount(0);
 
@@ -48,7 +92,7 @@ test("undoes and redoes structural changes", async ({ page }) => {
 
 test("adds a base section to a blank page and exposes contextual actions", async ({ page }) => {
   await page.goto("/studio");
-  await page.getByRole("button", { name: "Struttura" }).click();
+  await page.getByRole("button", { name: "Struttura", exact: true }).click();
   await page.getByRole("button", { name: "Pagina vuota" }).click();
   await page.getByRole("button", { name: "Apertura · titolo e pulsante" }).click();
 
@@ -63,6 +107,7 @@ test("adds a base section to a blank page and exposes contextual actions", async
 });
 
 test("reorders page sections by dragging in the canvas", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto("/studio");
 
   await page.getByRole("button", { name: "Trascina per riordinare Apertura · titolo e pulsante" })
@@ -89,7 +134,7 @@ test("imports a project dropped onto the workspace", async ({ page }) => {
 
 test("does not carry visual history across a successful project import", async ({ page }) => {
   await page.goto("/studio");
-  await page.getByRole("button", { name: "Struttura" }).click();
+  await page.getByRole("button", { name: "Struttura", exact: true }).click();
   await page.getByRole("button", { name: "Pagina vuota" }).click();
   await expect(page.getByRole("button", { name: "Annulla" })).toBeEnabled();
 
@@ -160,7 +205,7 @@ test("updates export warnings when content is completed or the page is empty", a
 
   await page.getByRole("button", { name: "Esporta progetto" }).click();
   await expect(page.getByText(/il sito esportato mostrerà testi provvisori/)).toHaveCount(0);
-  await page.getByRole("button", { name: "Struttura" }).click();
+  await page.getByRole("button", { name: "Struttura", exact: true }).click();
   await page.getByRole("button", { name: "Pagina vuota" }).click();
   await page.getByRole("button", { name: "Esporta progetto" }).click();
   await expect(page.getByText(/La pagina non contiene sezioni/)).toBeVisible();
