@@ -107,6 +107,8 @@ Il pacchetto `.hstudio` sarà un archivio ZIP locale con manifest JSON e risorse
 
 Fino al completamento delle relative issue, i limiti e i criteri di accettazione descritti sopra restano quelli della versione corrente. La roadmap è in [feature-editor-enhancements-roadmap.md](../plans/feature-editor-enhancements-roadmap.md); la decisione sul formato è registrata in [ADR-002](../../ADR.md#adr-002--file-progetto-locale-hstudio).
 
+Le proposte aggiuntive per un secondo passo e le relative verifiche, ancora da confermare, sono documentate in [editor-second-step.md](./editor-second-step.md).
+
 ## Cronologia visuale
 
 La fase 1 della roadmap introduce Annulla/Ripristina per contenuti, attività, struttura, palette e spaziatura, con un massimo di 50 modifiche. Sono disponibili `Ctrl/Cmd+Z`, `Ctrl+Y` e `Ctrl/Cmd+Shift+Z`; una nuova modifica dopo un annullamento elimina il ramo di ripristino. Un'importazione riuscita azzera la cronologia visuale precedente. Le scorciatoie non intercettano input, contenuti `contenteditable` o la modalità codice, che conserva il proprio undo nativo.
