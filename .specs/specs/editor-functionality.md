@@ -2,7 +2,7 @@
 
 ## Stato
 
-Approvata dall'utente il 2026-12-01. La strategia tecnica ZIP va definita prima dell'implementazione dell'esportazione.
+Approvata dall'utente il 2026-12-01. La generazione ZIP lato browser usa `fflate`, scelta approvata il 2026-12-01.
 
 ## Riferimenti
 
@@ -36,6 +36,7 @@ La modalità avanzata consente di lavorare direttamente con HTML, CSS e JavaScri
 
 - L'utente può selezionare un file HTML locale e uno o più file CSS e JavaScript associati.
 - L'importazione avviene nel browser; il contenuto non viene caricato sul server dell'app.
+- I nomi che collidono dopo la normalizzazione necessaria all'esportazione vengono rifiutati con un errore esplicito.
 - Cartelle, archivi ZIP in ingresso, immagini, font e altre risorse locali non sono supportati nella prima versione dell'editor.
 - I riferimenti a risorse non importate sono conservati nel codice importato e segnalati; non vengono caricati nell'anteprima.
 - Il salvataggio del lavoro è esplicito: l'utente scarica i file e li seleziona nuovamente per riprendere il progetto. Non è previsto il salvataggio automatico nel browser.
@@ -45,8 +46,8 @@ La modalità avanzata consente di lavorare direttamente con HTML, CSS e JavaScri
 
 - L'anteprima riflette le modifiche visuali e permette di selezionare desktop, tablet o telefono.
 - La modalità codice avanzata aggiorna l'anteprima e l'esportazione; il passaggio al visual editor non deve causare perdita silenziosa di modifiche non convertibili.
-- JavaScript importato può essere eseguito solo nel contesto isolato dell'anteprima; non deve accedere all'interfaccia o ai dati dell'editor.
-- L'anteprima blocca le richieste di rete originate dal progetto.
+- JavaScript importato non viene eseguito nell'anteprima; il codice esportato conserva il comportamento originale.
+- L'anteprima blocca le richieste di rete originate dal progetto e disattiva i trigger di navigazione HTML.
 - Errori di parsing, file mancanti o risorse non supportate devono essere comunicati chiaramente; non devono produrre una simulazione presentata come risultato completo.
 - Le restrizioni dell'anteprima non modificano il funzionamento dei file esportati, che restano normali file statici destinati all'uso scelto dall'utente.
 
@@ -55,7 +56,7 @@ La modalità avanzata consente di lavorare direttamente con HTML, CSS e JavaScri
 - L'utente può scaricare HTML e CSS separati e JavaScript quando necessario.
 - L'utente può scaricare un archivio ZIP contenente il progetto generato.
 - I file esportati sono statici e non dipendono dall'applicazione per essere visualizzati.
-- La strategia tecnica per creare lo ZIP è da scegliere prima dell'implementazione.
+- L'archivio ZIP viene generato nel browser con `fflate`, senza inviare i contenuti a servizi esterni.
 
 ## Criteri di accettazione
 
@@ -63,11 +64,15 @@ La modalità avanzata consente di lavorare direttamente con HTML, CSS e JavaScri
 - L'utente può scegliere una struttura suggerita o vuota e aggiungere, rimuovere e riordinare sezioni prima di inserire contenuti.
 - I contenuti inseriti aggiornano l'anteprima nei formati desktop, tablet e telefono.
 - L'utente può importare un HTML con i CSS/JS associati selezionati localmente e riprendere la modifica senza inviare i file a servizi esterni.
-- I file importati non attendibili non possono accedere all'interfaccia dell'editor né effettuare richieste di rete dall'anteprima.
+- I file importati non attendibili non possono accedere all'interfaccia dell'editor né effettuare richieste di rete dall'anteprima; gli script non vengono eseguiti e i link non navigano.
 - File associati mancanti, riferimenti a risorse non supportate ed errori di importazione sono segnalati chiaramente.
 - L'utente può scaricare i file statici separati e il progetto ZIP.
 - Chiudere o ricaricare l'app senza aver scaricato i file non viene presentato come salvataggio riuscito; l'utente è avvisato del lavoro non esportato.
 - La web app supporta la versione corrente e la precedente di Chrome, Edge, Firefox e Safari.
+
+## Stato delle verifiche browser
+
+La CI verifica i canali installati di Chrome ed Edge e le build Playwright di Firefox e WebKit. WebKit non equivale a Safari reale; Safari e le versioni precedenti dei browser restano non verificate.
 
 ## Fuori scope
 
@@ -78,5 +83,3 @@ La modalità avanzata consente di lavorare direttamente con HTML, CSS e JavaScri
 - Distribuzione e hosting specifici della web app.
 
 ## Decisioni da confermare
-
-- Strategia tecnica per la creazione del file ZIP.

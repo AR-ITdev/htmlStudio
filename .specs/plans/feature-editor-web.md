@@ -22,7 +22,7 @@ Applicazione web con selezione del punto di partenza, definizione delle sezioni,
 
 Completata il: 2026-12-01
 
-Note: Implementate le route `/` e `/studio`, l'editor guidato e l'anteprima isolata; importazione ed esportazione restano fuori ambito per questa feature.
+Note: Implementate in `web/` le route `/` e `/studio`, l'editor guidato e l'anteprima isolata. Importazione ed esportazione sono fuori ambito per questa feature e sono state implementate separatamente nella feature #5 (PR #6, ancora aperto).
 
 ## Issue
 

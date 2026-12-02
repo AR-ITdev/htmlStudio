@@ -25,4 +25,4 @@ Brief locale aggiornato e specifica tracciata in `.specs/specs/editor-functional
 [#1 — Definire le funzionalità dell'editor web](https://github.com/AR-ITdev/htmlStudio/issues/1)
 
 Completata il: 2026-12-01.
-Note: specifica funzionale approvata e brief locale allineato; la strategia tecnica ZIP resta da decidere prima dell'implementazione dell'esportazione.
+Note: specifica funzionale approvata e brief locale allineato; la generazione ZIP client-side con `fflate` è stata scelta e implementata nella feature #5.

@@ -6,11 +6,11 @@ Rendere disponibile Landing Builder come applicazione desktop locale riutilizzan
 
 ## Dipendenze
 
-Editor web e importazione/esportazione locale completati; decisione tra Electron e Tauri approvata.
+Editor web e importazione/esportazione locale completati; la scelta tra Electron e Tauri resta da prendere.
 
 ## Stack
 
-Electron o Tauri, da decidere prima dell'avvio della feature.
+Electron oppure Tauri, da decidere prima dell'avvio della feature.
 
 ## Output atteso
 
