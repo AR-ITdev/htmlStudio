@@ -33,4 +33,4 @@ React, Next.js e TypeScript esistenti; DOM API native del browser.
 
 ## Status
 
-[x] Completata e integrata nel branch candidato `feature/templates-quality`; suite E2E cross-browser 210 passati e 6 skip previsti, lint, TypeScript e build passano.
+[x] Completata nella branch `issue-13-14-stack`, basata su `issue-17-stack`; suite E2E cross-browser 222 passati e 6 skip previsti, lint, TypeScript e build passano.

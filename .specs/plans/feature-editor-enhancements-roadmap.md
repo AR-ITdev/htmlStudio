@@ -93,4 +93,4 @@ Le issue #11 e #13 possono essere rivalutate come lavoro parallelo dopo #10 e #1
 
 ## Stato
 
-Roadmap approvata dall'utente il 2026-12-01; #9 implementata nel PR #15; #10, #11, #12 e #16 completate localmente; #17 in PR #28. #13 e #14 sono implementate nella branch `issue-13-14-stack`, con verifica in corso; nessuna modifica è stata integrata in `main`. Limiti, massimo di 200 immagini e uso di DOMPurify per #12 approvati il 2026-12-01.
+Roadmap approvata dall'utente il 2026-12-01; #9 implementata nel PR #15; #10, #11, #12 e #16 completate localmente; #17 in PR #28. #13 e #14 sono implementate nella branch `issue-13-14-stack`, basata su `issue-17-stack`; lint, build, TypeScript ed E2E cross-browser (222 passati, 6 skip previsti) sono verdi. Le modifiche non sono state integrate in `main`. Limiti, massimo di 200 immagini e uso di DOMPurify per #12 approvati il 2026-12-01.

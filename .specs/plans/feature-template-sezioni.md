@@ -34,7 +34,7 @@ React, Next.js e TypeScript esistenti; formato `.hstudio` versionato.
 
 ## Status
 
-[x] Completata e integrata nel branch candidato `feature/templates-quality`.
+[x] Completata nella branch `issue-13-14-stack`, basata su `issue-17-stack`.
 
-Completata il: 2026-12-01.
-Note: `.hstudio` v11 conserva template di pagina e di sezioni con stili, ordine, link e immagini referenziate; i progetti v1–v10 restano compatibili con libreria personale vuota. Inserimento, sostituzione confermata, salvataggio/riapertura e applicazione con undo/redo sono coperti dalla suite cross-browser (210 passati, 6 skip previsti).
+Completata il: 2026-12-02.
+Note: `.hstudio` v11 conserva template di pagina e di sezioni con stili, ordine, link e immagini referenziate; i progetti v1–v10 restano compatibili con libreria personale vuota. Inserimento, sostituzione confermata, salvataggio/riapertura e applicazione con undo/redo sono coperti dalla suite cross-browser (222 passati, 6 skip previsti); lint, TypeScript e build passano.
