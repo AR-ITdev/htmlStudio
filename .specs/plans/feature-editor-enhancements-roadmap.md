@@ -81,4 +81,4 @@ Le issue #11 e #13 possono essere rivalutate come lavoro parallelo dopo #10 e #1
 
 ## Stato
 
-Roadmap approvata dall'utente il 2026-12-01; #9 implementata nel PR #15; #10, #11 e #16 completate localmente; #12 in integrazione sul branch corrente. Limiti, massimo di 200 immagini e uso di DOMPurify per #12 approvati il 2026-12-01.
+Roadmap approvata dall'utente il 2026-12-01; #9 implementata nel PR #15; #10, #11, #12 e #16 completate localmente. Limiti, massimo di 200 immagini e uso di DOMPurify per #12 approvati il 2026-12-01.
